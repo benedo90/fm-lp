@@ -28,7 +28,7 @@ button {
   min-height: 100vh;
   display: grid;
   grid-template-columns: 220px 1fr;
-  grid-template-rows: 1fr 100px;
+  grid-template-rows: 1fr auto auto auto;
   background: #111110;
 }
 
@@ -405,4 +405,429 @@ button {
   width: 65%;
   height: 100%;
   background: #c6e28a;
+}
+
+/* ESTRUTURA DAS PÁGINAS */
+
+.page-content {
+  max-width: 1000px;
+  margin: 0 auto;
+  padding: 55px 48px;
+}
+
+/* HOME */
+
+.app-home {
+  grid-template-rows: 1fr;
+}
+
+.app-home .main-content {
+  grid-row: 1;
+}
+
+/* HOME */
+
+.app-home .topbar,
+.app-home .page-content {
+  display: none;
+}
+
+.home-screen {
+  height: 100%;
+  min-height: 0;
+  padding: 48px 6%;
+  display: grid;
+  grid-template-columns: minmax(0, 1.2fr) minmax(280px, 0.8fr);
+  grid-template-rows: 1fr auto;
+  align-items: center;
+  gap: 36px;
+}
+
+.home-artwork {
+  width: 100%;
+  max-width: 650px;
+  aspect-ratio: 1;
+  justify-self: center;
+  background: #20201e;
+  overflow: hidden;
+}
+
+.home-artwork img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.home-artwork-placeholder {
+  width: 100%;
+  height: 100%;
+  display: grid;
+  place-items: center;
+  color: #77766f;
+  font-family: 'DM Mono', monospace;
+  font-size: 28px;
+  letter-spacing: 8px;
+}
+
+.home-info {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 16px;
+}
+
+.home-label {
+  color: #99988f;
+  font-family: 'DM Mono', monospace;
+  font-size: 10px;
+  letter-spacing: 2px;
+}
+
+.home-info h1 {
+  margin: 0;
+  font-size: clamp(28px, 3.5vw, 48px);
+  font-weight: 500;
+  line-height: 1.1;
+}
+
+.home-info p {
+  margin: 0;
+  color: #aaa99f;
+  font-size: 16px;
+}
+
+.home-album {
+  color: #77766f;
+  font-size: 13px;
+}
+
+.home-controls {
+  display: flex;
+  align-items: center;
+  gap: 24px;
+  margin-top: 28px;
+}
+
+.home-controls button {
+  border: none;
+  background: none;
+  color: #e8e7e2;
+  font-size: 22px;
+  cursor: pointer;
+}
+
+.home-controls .home-play-button {
+  width: 52px;
+  height: 52px;
+  border-radius: 50%;
+  background: #e8e7e2;
+  color: #111110;
+  font-size: 20px;
+}
+
+.home-progress {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  color: #99988f;
+  font-family: 'DM Mono', monospace;
+  font-size: 11px;
+  margin-top: -28px;
+}
+
+
+.home-progress input {
+  flex: 1;
+  accent-color: #e8e7e2;
+  cursor: pointer;
+}
+
+.home-bottom {
+  grid-column: 1 / -1;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  margin: 0;
+}
+
+.home-controls {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 28px;
+  margin: 0;
+}
+
+.home-controls button {
+  border: none;
+  background: none;
+  color: #e8e7e2;
+  font-size: 20px;
+  cursor: pointer;
+}
+
+.home-controls .home-play-button {
+  width: 46px;
+  height: 46px;
+  border-radius: 50%;
+  background: #e8e7e2;
+  color: #111110;
+  font-size: 18px;
+}
+
+.home-volume {
+  grid-column: 1 / -1;
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  color: #99988f;
+  font-family: 'DM Mono', monospace;
+  font-size: 10px;
+}
+
+.home-volume input {
+  width: 90px;
+  margin: 0;
+  accent-color: #e8e7e2;
+  cursor: pointer;
+}
+
+.library-tabs {
+  display: flex;
+  gap: 24px;
+  margin-bottom: 36px;
+  border-bottom: 1px solid #292927;
+}
+
+.library-tabs button {
+  padding: 0 0 12px;
+  border: none;
+  border-bottom: 2px solid transparent;
+  background: transparent;
+  color: #777772;
+  font-size: 13px;
+  transition: 0.2s;
+}
+
+.library-tabs button:hover {
+  color: #e8e7e2;
+}
+
+.library-tabs button.selected {
+  color: #c6e28a;
+  border-bottom-color: #c6e28a;
+}
+
+.library-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 28px 20px;
+}
+
+.library-card {
+  border: 0;
+  padding: 0;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  min-width: 0;
+  cursor: pointer;
+}
+
+.library-card-cover {
+  width: 100%;
+  aspect-ratio: 1;
+  background: #20201e;
+  overflow: hidden;
+  margin-bottom: 12px;
+  display: grid;
+  place-items: center;
+  color: #77766f;
+  font-family: 'DM Mono', monospace;
+}
+
+.library-card-cover img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.library-card-info {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.library-card-info strong {
+  font-size: 13px;
+  font-weight: 500;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.library-card-info span {
+  color: #777772;
+  font-size: 11px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.library-card-info small {
+  color: #c6e28a;
+  font-family: 'DM Mono', monospace;
+  font-size: 9px;
+  letter-spacing: 1px;
+  margin-top: 3px;
+}
+
+.library-card:hover .library-card-cover {
+  outline: 1px solid #c6e28a;
+}
+
+.page-library .featured,
+.page-library .track-section {
+  display: none;
+}
+
+.album-detail {
+  width: 100%;
+}
+
+.album-back {
+  border: 0;
+  background: transparent;
+  color: #99988f;
+  font-family: 'DM Mono', monospace;
+  font-size: 10px;
+  letter-spacing: 1px;
+  cursor: pointer;
+  padding: 0;
+  margin-bottom: 36px;
+}
+
+.album-back:hover {
+  color: #c6e28a;
+}
+
+.album-detail-content {
+  display: grid;
+  grid-template-columns: minmax(220px, 0.8fr) minmax(300px, 1.2fr);
+  gap: 48px;
+  align-items: start;
+}
+
+.album-detail-cover {
+  width: 100%;
+  aspect-ratio: 1;
+  background: #20201e;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  color: #77766f;
+  font-family: 'DM Mono', monospace;
+}
+
+.album-detail-cover img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.album-detail-info {
+  margin-top: 22px;
+}
+
+.album-detail-info h2 {
+  font-size: 25px;
+  font-weight: 500;
+  margin: 0 0 8px;
+}
+
+.album-detail-info p {
+  color: #99988f;
+  font-size: 14px;
+  margin: 0 0 14px;
+}
+
+.album-detail-info span {
+  color: #c6e28a;
+  font-family: 'DM Mono', monospace;
+  font-size: 10px;
+  letter-spacing: 1px;
+}
+
+.album-play {
+  margin-top: 24px;
+  padding: 12px 16px;
+  border: 1px solid #c6e28a;
+  background: transparent;
+  color: #c6e28a;
+  font-family: 'DM Mono', monospace;
+  font-size: 10px;
+  letter-spacing: 1px;
+  cursor: pointer;
+}
+
+.album-play:hover {
+  background: #c6e28a;
+  color: #171815;
+}
+
+.album-tracklist-header,
+.album-track {
+  display: grid;
+  grid-template-columns: 35px minmax(0, 1fr) 65px;
+  gap: 12px;
+  align-items: center;
+}
+
+.album-tracklist-header {
+  padding: 0 12px 14px;
+  color: #777772;
+  font-family: 'DM Mono', monospace;
+  font-size: 9px;
+  letter-spacing: 1px;
+  border-bottom: 1px solid #30302c;
+}
+
+.album-track {
+  width: 100%;
+  padding: 15px 12px;
+  border: 0;
+  border-bottom: 1px solid #292925;
+  background: transparent;
+  color: #e8e7e2;
+  text-align: left;
+  cursor: pointer;
+  font-size: 12px;
+}
+
+.album-track > span:first-child,
+.album-track > span:last-child {
+  color: #777772;
+  font-family: 'DM Mono', monospace;
+  font-size: 10px;
+}
+
+.album-track-title {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.album-track:hover {
+  background: #22231f;
+}
+
+.album-track:hover .album-track-title {
+  color: #c6e28a;
 }
