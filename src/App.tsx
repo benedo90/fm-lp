@@ -20,6 +20,14 @@ type Album = {
   cover_art: string | null;
 };
 
+type ToolStatus = {
+  available: boolean;
+  version: string | null;
+  path: string | null;
+};
+
+type DownloadTools = [ToolStatus, ToolStatus];
+
 function App() {
   // Estados principais
   const [activePage, setActivePage] = useState("Home");
@@ -32,6 +40,10 @@ function App() {
   const [duration, setDuration] = useState(0);
   const [volume, setVolume] = useState(0.7);
   const [selectedAlbum, setSelectedAlbum] = useState<Album | null>(null);
+  const [downloadTools, setDownloadTools] = useState<DownloadTools | null>(null);
+  const [downloadUrl, setDownloadUrl] = useState("");
+  const [isDownloading, setIsDownloading] = useState(false);
+  const [downloadMessage, setDownloadMessage] = useState("");
 
   const audioRef = useRef<HTMLAudioElement | null>(null);
 
@@ -46,6 +58,13 @@ function App() {
         setError(String(err));
       });
   }, []);
+  useEffect(() => {
+  invoke<DownloadTools>("check_download_tools")
+    .then(setDownloadTools)
+    .catch((error) => {
+      console.error("Erro ao verificar ferramentas:", error);
+    });
+}, []);
 
   const tracks = musicFiles;
 
@@ -146,6 +165,30 @@ function App() {
     setCurrentTrack(track);
   }
 
+  async function handleDownload() {
+  if (!downloadUrl.trim() || isDownloading) return;
+
+  setIsDownloading(true);
+  setDownloadMessage("Preparando download...");
+
+  try {
+    const filePath = await invoke<string>("download_audio", {
+      url: downloadUrl,
+    });
+
+    const updatedTracks = await invoke<Track[]>("list_music");
+    setMusicFiles(updatedTracks);
+
+    setDownloadMessage(`Download concluído: ${filePath}`);
+    setDownloadUrl("");
+  } catch (err) {
+    console.error("Erro no download:", err);
+    setDownloadMessage(`Erro: ${String(err)}`);
+  } finally {
+    setIsDownloading(false);
+  }
+}
+
   // Próxima faixa
   function nextTrack() {
     if (!currentTrack || tracks.length === 0) return;
@@ -226,6 +269,31 @@ function App() {
 
   return (
     <main className={`app ${activePage === "Home" ? "app-home" : ""}`}>
+      {downloadTools && (
+        <div style={{
+          position: "fixed",
+          top: 10,
+          right: 10,
+          zIndex: 9999,
+          padding: "12px 16px",
+          background: "#20201e",
+          color: "#e8e7e2",
+          fontSize: "12px",
+          fontFamily: "monospace",
+          border: "1px solid #444",
+        }}>
+          <div>
+            yt-dlp: {downloadTools[0].available
+              ? downloadTools[0].version
+              : "não encontrado"}
+          </div>
+          <div>
+            FFmpeg: {downloadTools[1].available
+              ? downloadTools[1].version
+              : "não encontrado"}
+          </div>
+        </div>
+      )}
       <audio
         ref={audioRef}
         src={
@@ -261,7 +329,7 @@ function App() {
         <div className="nav-section">
           <span className="section-label">MENU</span>
 
-          {["Home", "Library", "Revisit", "Stats", "Diary"].map((page) => (
+          {["Home", "Library", "Revisit", "Stats", "Diary", "Import"].map((page) => (
             <button
               key={page}
               className={`nav-item ${
@@ -426,6 +494,39 @@ function App() {
                 {tracks.length.toString().padStart(2, "0")} FAIXAS
               </span>
             </div>
+          )}
+
+          {/* IMPORT */}
+          {activePage === "Import" && (
+            <section className="import-section">
+              <span className="eyebrow">ADICIONAR À SUA COLEÇÃO</span>
+              <h2>Importar música</h2>
+              <p>
+                Cole o endereço de um vídeo para extrair o áudio
+                e adicionar o arquivo à sua biblioteca.
+              </p>
+
+              <div className="import-form">
+                <input
+                  type="text"
+                  placeholder="Cole a URL aqui..."
+                  value={downloadUrl}
+                  onChange={(event) => setDownloadUrl(event.target.value)}
+                  disabled={isDownloading}
+                />
+
+                <button
+                  onClick={handleDownload}
+                  disabled={!downloadUrl.trim() || isDownloading}
+                >
+                  {isDownloading ? "BAIXANDO..." : "↓  BAIXAR ÁUDIO"}
+                </button>
+              </div>
+
+              {downloadMessage && (
+                <p className="import-message">{downloadMessage}</p>
+              )}
+            </section>
           )}
 
           {/* DETALHES DO ÁLBUM OU GRADE DA BIBLIOTECA */}
