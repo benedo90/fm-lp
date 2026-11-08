@@ -7,6 +7,7 @@ type Track = {
   artist: string;
   album: string;
   duration: number;
+  cover_art: string | null;
 };
 
 function App() {
@@ -178,7 +179,11 @@ function App() {
                   </span>
 
                   <div className="track-cover">
-                    {String(index + 1).padStart(2, "0")}
+                    {track.cover_art ? (
+                      <img src={track.cover_art} alt={`Capa de ${track.album}`} />
+                    ) : (
+                      String(index + 1).padStart(2, "0")
+                    )}
                   </div>
 
                   <div className="track-info">
@@ -203,7 +208,13 @@ function App() {
 
       <footer className="player-bar">
         <div className="now-playing">
-          <div className="mini-cover">—</div>
+          <div className="mini-cover">
+            {currentTrack?.cover_art ? (
+              <img src={currentTrack.cover_art} alt={`Capa de ${currentTrack.album}`} />
+            ) : (
+              "—"
+            )}
+          </div>
           <div>
             <strong>{currentTrack?.title || "Nenhuma faixa"}</strong>
             <span>{currentTrack?.artist || "Selecione uma música"}</span>

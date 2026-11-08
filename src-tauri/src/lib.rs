@@ -5,6 +5,8 @@ use tauri::Manager;
 
 use lofty::file::{AudioFile, TaggedFileExt};
 use lofty::tag::Accessor;
+use lofty::picture::PictureType;
+use base64::{engine::general_purpose, Engine as _};
 
 // Estrutura que representa uma música
 #[derive(serde::Serialize)]
@@ -14,6 +16,7 @@ struct Track {
     artist: String,
     album: String,
     duration: u64,
+    cover_art: Option<String>,
 }
 
 // Cria a estrutura de diretórios do aplicativo
@@ -66,6 +69,22 @@ fn read_track(path: &Path) -> Track {
             let tag = tagged_file
                 .primary_tag()
                 .or_else(|| tagged_file.first_tag());
+            let cover_art = tag.and_then(|tag| {
+            let picture = tag
+                .pictures()
+                .iter()
+                .find(|picture| picture.pic_type() == PictureType::CoverFront)
+                .or_else(|| tag.pictures().first())?;
+
+            let mime_type = picture
+                .mime_type()
+                .map(|mime| mime.as_str())
+                .unwrap_or("image/jpeg");
+
+            let encoded = general_purpose::STANDARD.encode(picture.data());
+
+            Some(format!("data:{};base64,{}", mime_type, encoded))
+        });
 
             Track {
                 path: path.to_string_lossy().into_owned(),
@@ -86,6 +105,7 @@ fn read_track(path: &Path) -> Track {
                     .unwrap_or_else(|| "Álbum desconhecido".to_string()),
 
                 duration: tagged_file.properties().duration().as_secs(),
+                cover_art,
             }
         }
 
@@ -95,6 +115,7 @@ fn read_track(path: &Path) -> Track {
             artist: "Artista desconhecido".to_string(),
             album: "Álbum desconhecido".to_string(),
             duration: 0,
+            cover_art: None,
         },
     }
 }
