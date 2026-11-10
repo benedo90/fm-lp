@@ -230,6 +230,8 @@ fn read_track(path: &Path) -> Track {
 
                 duration: tagged_file.properties().duration().as_secs(),
                 cover_art,
+
+                
             }
         }
 
