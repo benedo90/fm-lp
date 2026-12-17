@@ -1,4 +1,5 @@
 
+
 import { useState, useEffect, useRef } from "react";
 import { invoke, convertFileSrc } from "@tauri-apps/api/core";
 import "./App.css";
@@ -80,6 +81,21 @@ function readSavedShuffleState(): SavedShuffleState {
   }
 }
 
+type RepeatMode = "off" | "all" | "one";
+
+function shufflePaths(paths: string[]): string[] {
+  const result = [...new Set(paths)];
+
+  for (let i = result.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+
+    [result[i], result[j]] = [result[j], result[i]];
+  }
+
+  return result;
+}
+
+
 function App() {
   // Estados principais
   const [activePage, setActivePage] = useState("Home");
@@ -87,6 +103,12 @@ function App() {
   const [isPlaying, setIsPlaying] = useState(false);
   const [initialShuffleState] = useState(readSavedShuffleState);
   const [shuffleEnabled, setShuffleEnabled] = useState(initialShuffleState.enabled);
+  const [repeatMode, setRepeatMode] = useState<RepeatMode>(() => {
+    const saved = localStorage.getItem("fm-lp-repeat-mode");
+    return saved === "all" || saved === "one"
+      ? saved
+      : "off";
+  });
   const [musicFiles, setMusicFiles] = useState<Track[]>([]);
   const [error, setError] = useState("");
   const [currentTrack, setCurrentTrack] = useState<Track | null>(null);
@@ -263,7 +285,7 @@ function App() {
     shuffleHistoryRef.current = [];
     shuffleForwardRef.current = [];
     shuffleRemainingRef.current = shuffleEnabled
-      ? getQueuePaths().filter((path) => path !== selectedPath)
+      ? shufflePaths(getQueuePaths().filter((path) => path !== selectedPath))
       : [];
   }
 
@@ -298,11 +320,27 @@ function App() {
     shuffleHistoryRef.current = [];
     shuffleForwardRef.current = [];
     shuffleRemainingRef.current = willEnable
-      ? getQueuePaths().filter((path) => path !== currentTrack?.path)
+     ? shufflePaths(
+    getQueuePaths().filter((path) => path !== currentTrack?.path)
+  )
       : [];
     setShuffleEnabled(willEnable);
     persistPlaybackState(willEnable);
   }
+
+  
+  function toggleRepeat() {
+    const nextMode: RepeatMode =
+      repeatMode === "off"
+        ? "all"
+        : repeatMode === "all"
+          ? "one"
+          : "off";
+
+    setRepeatMode(nextMode);
+    localStorage.setItem("fm-lp-repeat-mode", nextMode);
+  }
+
 
   // Agrupa as faixas que pertencem a álbuns
   const albums: Album[] = Array.from(
@@ -375,6 +413,23 @@ function App() {
             track,
           }))
         : libraryItems;
+
+        
+const availableQueuePaths = getQueuePaths();
+
+const queueDisplayPaths = shuffleEnabled
+  ? [
+      ...(currentTrack &&
+      availableQueuePaths.includes(currentTrack.path)
+        ? [currentTrack.path]
+        : []),
+
+      ...[...shuffleForwardRef.current].reverse(),
+
+      ...shuffleRemainingRef.current,
+    ].filter((path) => availableQueuePaths.includes(path))
+  : availableQueuePaths;
+
 
   // Reprodução: preserva a fila, a última faixa e a posição.
   function playTrack(track: Track) {
@@ -449,22 +504,17 @@ function App() {
 
         // Só reinicia o ciclo depois de esgotar as músicas pendentes.
         if (shuffleRemainingRef.current.length === 0) {
-          shuffleRemainingRef.current = [...candidates];
+          shuffleRemainingRef.current = shufflePaths(candidates);
         }
 
-        if (shuffleRemainingRef.current.length > 0) {
-          const randomIndex = Math.floor(
-            Math.random() * shuffleRemainingRef.current.length
-          );
-          const [randomPath] = shuffleRemainingRef.current.splice(randomIndex, 1);
-          const next = tracks.find((track) => track.path === randomPath);
-          if (next) {
-            if (available.has(currentTrack.path)) {
-              shuffleHistoryRef.current.push(currentTrack.path);
-            }
-            playTrack(next);
-            return;
+        const randomPath = shuffleRemainingRef.current.shift();
+        const next = tracks.find((track) => track.path === randomPath);
+        if (next) {
+          if (available.has(currentTrack.path)) {
+            shuffleHistoryRef.current.push(currentTrack.path);
           }
+          playTrack(next);
+          return;
         }
       }
     }
@@ -771,10 +821,65 @@ function App() {
           );
         }}
 
+        
         onEnded={() => {
           setIsPlaying(false);
+
+          const audio = audioRef.current;
+          const queuePaths = getQueuePaths();
+
+          // REPEAT ONE — Repete a música atual
+          if (
+            repeatMode === "one" ||
+            (repeatMode === "all" && queuePaths.length === 1)
+          ) {
+            if (!audio) return;
+
+            audio.currentTime = 0;
+            setCurrentTime(0);
+
+            audio
+              .play()
+              .then(() => setIsPlaying(true))
+              .catch((error) => {
+                console.error("Erro ao repetir música:", error);
+                setIsPlaying(false);
+              });
+
+            return;
+          }
+
+          // REPEAT OFF — Para ao terminar a fila
+          if (repeatMode === "off") {
+            if (!currentTrack || queuePaths.length === 0) return;
+
+            if (shuffleEnabled) {
+              const hasForward = shuffleForwardRef.current.some(
+                (path) => queuePaths.includes(path)
+              );
+
+              const hasRemaining = shuffleRemainingRef.current.some(
+                (path) =>
+                  path !== currentTrack.path &&
+                  queuePaths.includes(path)
+              );
+
+              if (!hasForward && !hasRemaining) {
+                return;
+              }
+            } else {
+              const lastPath = queuePaths[queuePaths.length - 1];
+
+              if (currentTrack.path === lastPath) {
+                return;
+              }
+            }
+          }
+
+          // REPEAT ALL ou músicas ainda pendentes
           nextTrack();
         }}
+
         onError={() => {
           console.error("Não foi possível carregar o arquivo de áudio.");
           setIsPlaying(false);
@@ -791,7 +896,7 @@ function App() {
         <div className="nav-section">
           <span className="section-label">MENU</span>
 
-          {["Home", "Library", "Revisit", "Stats", "Diary", "Import"].map((page) => (
+          {["Home", "Library", "Queue", "Revisit", "Stats", "Diary", "Import"].map((page) => (
             <button
               key={page}
               className={`nav-item ${
@@ -957,6 +1062,92 @@ function App() {
               </span>
             </div>
           )}
+
+
+{/* FILA DE REPRODUÇÃO */}
+{activePage === "Queue" && (
+  <section className="queue-section">
+    <div className="section-heading">
+      <h2>FILA DE REPRODUÇÃO</h2>
+      <span>{queueDisplayPaths.length} FAIXAS</span>
+    </div>
+
+    {queueDisplayPaths.length === 0 ? (
+      <p>Nenhuma música disponível na fila.</p>
+    ) : (
+      queueDisplayPaths.map((path, index) => {
+        const track = tracks.find(
+          (item) => item.path === path
+        );
+
+        if (!track) return null;
+
+        const isCurrent = currentTrack?.path === path;
+
+        return (
+          
+<div
+  key={`${path}-${index}`}
+  className="track-row"
+  role="button"
+  tabIndex={0}
+  onClick={() =>
+    selectTrackInContext(
+      track,
+      playbackQueueRef.current,
+      activePlaylistIdRef.current
+    )
+  }
+  onKeyDown={(event) => {
+    if (event.key === "Enter" || event.key === " ") {
+      event.preventDefault();
+      selectTrackInContext(
+        track,
+        playbackQueueRef.current,
+        activePlaylistIdRef.current
+      );
+    }
+  }}
+  style={{
+    background: isCurrent ? "#22231d" : "transparent",
+    cursor: "pointer"
+  }}
+>
+
+            <span className="track-number">
+              {isCurrent ? "▶" : index + 1}
+            </span>
+
+            <div className="track-cover">
+              {track.cover_art ? (
+                <img
+                  src={track.cover_art}
+                  alt={track.title}
+                />
+              ) : (
+                "♪"
+              )}
+            </div>
+
+            <div className="track-info">
+              <strong>{track.title}</strong>
+              <span>{track.artist}</span>
+            </div>
+
+            <span className="track-album">
+              {track.album}
+            </span>
+
+            <span className="track-duration">
+              {formatTime(track.duration)}
+            </span>
+          </div>
+        );
+      })
+    )}
+  </section>
+)}
+
 
           {/* IMPORT */}
           {activePage === "Import" && (
@@ -1543,6 +1734,28 @@ function App() {
               >
                 ▶|
               </button>
+
+              
+              <button
+                type="button"
+                onClick={toggleRepeat}
+                aria-label={
+                  repeatMode === "off"
+                    ? "Repetição desativada"
+                    : repeatMode === "all"
+                      ? "Repetir fila"
+                      : "Repetir faixa"
+                }
+                aria-pressed={repeatMode !== "off"}
+                title="Modo de repetição"
+                style={{
+                  color: repeatMode === "off" ? "#777772" : "#c6e28a"
+                }}
+              >
+                {repeatMode === "one" ? "↻₁" : "↻"}
+              </button>
+
+
             </div>
 
             <div className="progress">
