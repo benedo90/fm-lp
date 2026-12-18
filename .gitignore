@@ -24,3 +24,10 @@ dist-ssr
 *.sw?
 # Tauri / Rust
 src-tauri/target/
+web/
+dist-pwa/
+dist-site/
+.openai/
+.env
+.env.*
+!.env.example

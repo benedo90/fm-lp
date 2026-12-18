@@ -1,32 +1,47 @@
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
-// @ts-expect-error type error without @types/node package
-import process from "node:process";
-const host = process.env.TAURI_DEV_HOST;
+import { viteSingleFile } from "vite-plugin-singlefile";
 
-// https://vite.dev/config/
-export default defineConfig(() => ({
-  plugins: [react()],
-
-  // Vite options tailored for Tauri development and only applied in `tauri dev` or `tauri build`
-  //
-  // 1. prevent Vite from obscuring rust errors
+export default defineConfig(({ mode }) => ({
+  plugins: [
+    react(),
+    ...(mode === "portable" ? [viteSingleFile()] : []),
+    ...(mode === "pwa"
+      ? [
+          {
+            name: "fm-lp-pwa",
+            transformIndexHtml(html: string) {
+              return html.replace(
+                "</head>",
+                `<meta name="fm-lp-shell" content="1" />
+          <meta name="apple-mobile-web-app-title" content="FM LP" />
+          <meta name="mobile-web-app-capable" content="yes" />
+          <meta name="apple-mobile-web-app-capable" content="yes" />
+          <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+          <link rel="manifest" href="/manifest.webmanifest" />
+          <link rel="apple-touch-icon" href="/touch.png" />
+        </head>`,
+              );
+            },
+          },
+        ]
+      : []),
+  ],
+  publicDir: mode === "pwa" ? "pwa/public" : false,
   clearScreen: false,
-  // 2. tauri expects a fixed port, fail if that port is not available
+  build: {
+    outDir: mode === "portable" ? "web" : mode === "pwa" ? "dist-pwa" : "dist",
+    ...(mode === "pwa"
+      ? {
+          target: ["safari16.4", "chrome110", "firefox118"],
+          rolldownOptions: { output: { codeSplitting: false } },
+        }
+      : {}),
+    chunkSizeWarningLimit: 1500,
+  },
   server: {
     port: 1420,
     strictPort: true,
-    host: host || false,
-    hmr: host
-      ? {
-          protocol: "ws",
-          host,
-          port: 1421,
-        }
-      : undefined,
-    watch: {
-      // 3. tell Vite to ignore watching `src-tauri`
-      ignored: ["**/src-tauri/**"],
-    },
+    watch: { ignored: ["**/src-tauri/**"] },
   },
 }));

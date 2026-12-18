@@ -1,0 +1,124 @@
+FM LP 1.1.0  •  Windows x64 e navegador
+
+Como abrir o pacote portátil de Windows
+
+1. Extraia a pasta inteira do ZIP para um local permanente.
+2. Mantenha FM LP.exe e WebView2Loader.dll juntos. Abra FM LP.exe.
+3. Se o Windows não tiver o Microsoft Edge WebView2 Runtime, instale a versão
+   Evergreen da Microsoft. O executável do FM LP não tem assinatura digital.
+   https://developer.microsoft.com/microsoft-edge/webview2/
+4. Clique em Importar e escolha arquivos ou uma pasta. Na primeira importação,
+   as quatro faixas de demonstração dão lugar à sua coleção. O player mantém
+   os arquivos originais e grava cópias na pasta Music do aplicativo.
+   Para chegar lá, use Importar → Abrir pasta Music.
+
+Como juntar as escutas
+
+1. No celular e no tablet, abra o FM LP com a mesma conta do ChatGPT.
+   Use o endereço da sua instalação privada. Consulte o README do projeto
+   para configurar FM_LP_SYNC_ORIGIN ao compilar a partir do código.
+   Se o app instalado exibir o visual antigo, abra conectado à internet,
+   feche e reabra. Preserve os dados do site e os áudios originais.
+   No primeiro uso do iPhone, abra no Safari, toque em Compartilhar e escolha
+   Adicionar à Tela de Início. Abra pelo ícone antes de importar músicas.
+   No tablet, use a opção de instalar o app no menu do Chrome.
+2. Vá a Escutas → Sincronizar. Dê nomes diferentes aos aparelhos.
+   O nome vale para as próximas escutas. Selecione Sincronizar agora ou
+   ative a opção automática em cada instalação web. As escutas offline
+   ficam salvas localmente. Mantenha o app em primeiro plano ao reconectar.
+3. No aplicativo Windows, escolha Escutas → Sincronizar → Sincronizar pelo
+   navegador. Confirme a troca na janela que se abrir no mesmo computador.
+   Pode aparecer uma solicitação de acesso à rede local. Confirme somente
+   se tiver iniciado a sessão. O link é temporário e vale por três minutos.
+   Se precisou entrar na conta e não viu o pedido de confirmação, inicie
+   novamente pelo app. Repita a troca para enviar ou receber novidades.
+4. Em Escutas, escolha o período e o aparelho ou Todos os aparelhos.
+   O histórico guarda até 8 mil escutas recentes. Duas reproduções diferentes
+   da mesma música contam separadamente. Reenviar o mesmo registro preserva
+   uma única escuta com a maior duração ouvida. As demos ficam de fora.
+
+A sincronização da conta é opcional e usa o site privado. Só trafegam título,
+artista, álbum, horário de início, segundos ouvidos, nome do aparelho e
+identificador da escuta. O envio do histórico é limitado a 8 MB. Apagar o
+histórico local desativa o envio automático nesse aparelho. O que estiver
+na conta pode voltar quando você sincronizar.
+
+Alternativa manual com Google Drive ou arquivo
+
+Em Dispositivos → Compartilhar por arquivo ou Google Drive, use Exportar
+escutas. Salve o JSON em pasta privada. Em outro aparelho, use Combinar
+escutas e escolha o arquivo. Para levar o resultado de volta, exporte o
+histórico combinado e faça o caminho inverso. No HTML avulso use esse método.
+Combinar escutas também aceita um backup completo da versão 1.0 e lê dele
+só as escutas. Reserve Restaurar dados para substituir a organização local.
+
+Ouvir sem o computador
+
+Importe as faixas que quiser manter em cada aparelho. Antes de sair, aguarde
+o indicador Offline pronto no app web e teste a reprodução em modo avião.
+Toque na capa para abrir o modo imersivo. As barras do sistema podem continuar
+visíveis em alguns navegadores. Mantenha cópias fora do app, pois remover o
+app ou limpar o armazenamento do site pode apagar a coleção local.
+
+Quem já usava o FM LP
+
+A pasta anterior foi mantida em %APPDATA%\com.musicplayer.app\Music.
+O app lê as músicas dessa pasta ao iniciar. Use Importar → Atualizar se
+você copiar novos arquivos para essa pasta enquanto o player estiver aberto.
+Mantenha sua cópia do projeto antigo e faça backup antes da migração.
+
+Se suas playlists estavam na versão de desenvolvimento, o Windows pode
+guardar os dados dela em um perfil separado. Nesse caso, use o pacote de
+código-fonte 1.1 em outra pasta, no mesmo computador e na mesma conta.
+
+1. Abra o terminal na pasta que contém package.json. Execute npm ci e depois
+   npm run tauri dev. Esse processo usa o endereço de desenvolvimento anterior.
+2. Verifique as playlists e escolha Dispositivos → Exportar dados.
+3. Feche a versão de desenvolvimento e abra FM LP.exe.
+4. Se já criou playlists na versão nova, exporte uma cópia de segurança
+   delas primeiro. Em Dispositivos → Restaurar dados, escolha o JSON salvo
+   no passo 2. Confira a confirmação antes de prosseguir.
+
+Também é possível importar um JSON com a lista antiga de playlists.
+O formato antigo mescla por identificador. Um backup completo substitui
+a organização local, incluindo diário, histórico, temas e favoritas.
+O JSON inclui caminhos e dados pessoais. Guarde-o em local privado.
+Ele não contém as músicas. Copie os áudios separadamente. Para migrar
+de dispositivo, importe-os antes de restaurar o JSON.
+
+Para ouvir e organizar
+
+• Ctrl + K abre a pesquisa. Experimente buscar pelo nome da música, álbum,
+  artista, playlist ou tag. Biblioteca → Misturar tudo inclui o acervo todo.
+• Use o botão direito ou os três pontos de uma música ou álbum para adicionar
+  a uma playlist. Abra a playlist para ver e mover as faixas. Arraste as
+  linhas ou use as setas. O botão direito sobre uma faixa da playlist mostra
+  Remover desta playlist. Essa ação preserva a música na biblioteca.
+• O menu de três pontos também edita tags. Separe os termos por vírgulas.
+  O coração marca favoritas. Abra Fila para reorganizar ou salvar a sequência.
+• Clique na capa para entrar ou sair da tela cheia. F alterna e Esc sai.
+• No Diário, registre uma lembrança da música atual. Revisitar reúne escutas
+  recentes, favoritas e faixas que você ainda não ouviu. A demonstração não
+  gera estatísticas. O histórico guarda até 8.000 registros, sujeito ao espaço
+  disponível. Faça backups regulares.
+• Em Personalizar, experimente os sete temas, as cores de fundo e destaque
+  e o modo de lista compacta. A cor de fundo do player pode ser diferente
+  da biblioteca. Ative a iluminação da capa para colorir o fundo da tela cheia.
+
+Outros dispositivos e recursos opcionais
+
+• Em Dispositivos, ative o controle Wi-Fi e leia o QR no celular ou tablet.
+  Os dois aparelhos precisam estar na mesma rede privada IPv4. Se o Windows
+  pedir liberação de rede, use apenas a sua rede privada de confiança.
+  A reprodução continua no PC. O outro aparelho controla o som e vê a fila.
+  A comunicação usa HTTP local sem criptografia. Quem tiver o link na rede
+  pode controlar o player. Encerre a sessão depois do uso.
+• Para usar o Google Drive, configure o Drive para computador. Em Dispositivos,
+  marque as faixas e escolha uma pasta sincronizada. O envio é feito pelo Drive.
+  No outro aparelho, use o seletor de arquivos em Importar ou baixe pelo Drive
+  apenas as músicas desejadas. A transferência é manual.
+• A busca em serviços externos abre no navegador. Para importar áudio por
+  link autorizado, instale yt-dlp e FFmpeg e deixe ambos no PATH. Reabra o
+  player. Os utilitários são opcionais e não acompanham este ZIP.
+• A reprodução depende dos formatos e codecs disponíveis no WebView2 do PC.
+  Se um arquivo não tocar, experimente uma cópia em MP3.

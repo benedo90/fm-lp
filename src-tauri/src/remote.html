@@ -1,0 +1,223 @@
+<!doctype html>
+<html lang="pt-BR">
+  <meta charset="utf-8" />
+  <meta
+    name="viewport"
+    content="width=device-width,initial-scale=1,viewport-fit=cover"
+  /><title>FM LP • Controle</title>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      margin: 0;
+      background: #111311;
+      color: #f4f5ee;
+      font: 16px system-ui;
+      padding: 5vw;
+      min-height: 100dvh;
+    }
+    header,
+    nav,
+    .bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    header {
+      font: bold 18px system-ui;
+      margin-bottom: 5vh;
+    }
+    small,
+    summary {
+      font: 12px monospace;
+      letter-spacing: 1.2px;
+      color: #c4ef93;
+    }
+    main {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      max-width: 1000px;
+      margin: auto;
+      align-items: center;
+      gap: 6vw;
+    }
+    img {
+      display: block;
+      width: 100%;
+      aspect-ratio: 1;
+      object-fit: cover;
+      border-radius: 12px;
+      background: #222;
+    }
+    section {
+      min-width: 0;
+    }
+    h1 {
+      letter-spacing: -1px;
+      margin: 14px 0 4px;
+      font-size: clamp(25px, 4.5vw, 52px);
+      line-height: 1.08;
+      overflow-wrap: anywhere;
+    }
+    p {
+      color: #bbb;
+      margin: 9px 0 24px;
+    }
+    button {
+      font: 22px system-ui;
+      border: none;
+      background: none;
+      color: inherit;
+      cursor: pointer;
+      min-width: 42px;
+      height: 48px;
+      padding: 0;
+    }
+    button.on,
+    button:hover {
+      color: #c4ef93;
+    }
+    #play {
+      background: #c4ef93;
+      color: #111;
+      border-radius: 50%;
+      height: 66px;
+      width: 66px;
+    }
+    input {
+      accent-color: #c4ef93;
+      width: 100%;
+      margin: 14px 0;
+    }
+    nav {
+      margin: 20px 0;
+    }
+    details {
+      max-width: 1000px;
+      margin: 5vh auto;
+    }
+    summary {
+      padding: 12px 0;
+      cursor: pointer;
+    }
+    #list button {
+      display: block;
+      border-bottom: 1px solid #333;
+      width: 100%;
+      text-align: left;
+      font-size: 15px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    @media (max-width: 620px) {
+      main {
+        display: block;
+        max-width: 400px;
+      }
+      img {
+        max-width: 32vh;
+        margin: 0 auto 24px;
+      }
+      header {
+        margin-bottom: 4vh;
+      }
+    }
+  </style>
+  <header>
+    ◉ FM LP <small id="status">CONECTANDO…</small
+    ><button id="screen" aria-label="Tela cheia">⛶</button>
+  </header>
+  <main>
+    <img id="art" alt="Capa" />
+    <section>
+      <small>TOCANDO NO COMPUTADOR</small>
+      <h1 id="title">FM LP</h1>
+      <p id="artist"></p>
+      <div class="bar">
+        <small id="now"></small
+        ><input type="range" aria-label="Posição" id="seek" /><small
+          id="duration"
+        ></small>
+      </div>
+      <nav>
+        <button id="shuffle" aria-label="Aleatório">⤨</button
+        ><button id="prev" aria-label="Anterior">⏮</button
+        ><button id="play" aria-label="Tocar ou pausar">▶</button
+        ><button id="next" aria-label="Próxima">⏭</button
+        ><button id="repeat" aria-label="Repetir">↻</button>
+      </nav>
+      <label class="bar"
+        ><small>VOL</small><input type="range" id="volume"
+      /></label>
+    </section>
+  </main>
+  <details open>
+    <summary>FILA DO PC</summary>
+    <div id="list"></div>
+  </details>
+  <script>
+    const $ = (id) => document.getElementById(id),
+      headers = { "X-FM": location.hash.slice(1) };
+    const send = (cmd) =>
+      fetch("/cmd/" + cmd, { method: "POST", headers }).catch(() => {
+        $("status").textContent = "SEM CONEXÃO";
+      });
+    for (const id of ["play", "prev", "next", "shuffle", "repeat"])
+      $(id).onclick = () => send(id);
+    $("screen").onclick = () =>
+      document.fullscreenElement
+        ? document.exitFullscreen()
+        : document.documentElement.requestFullscreen?.();
+    if (!document.fullscreenEnabled) $("screen").hidden = true;
+    let hold = "",
+      last = "";
+    for (const id of ["volume", "seek"]) {
+      $(id).oninput = () => (hold = id);
+      $(id).onchange = () => {
+        send(id + "/" + $(id).value);
+        hold = "";
+      };
+    }
+    async function tick() {
+      try {
+        const res = await fetch("/status", {
+          headers,
+          signal: AbortSignal.timeout(4000),
+        });
+        if (!res.ok) throw Error();
+        const s = await res.json();
+        $("status").textContent = "● CONECTADO";
+        if (s.title) {
+          for (const k of ["title", "artist", "now", "duration"])
+            $(k).textContent = s[k];
+          if (s.art && $("art").getAttribute("src") !== s.art)
+            $("art").src = s.art;
+          $("play").textContent = s.play ? "Ⅱ" : "▶";
+          $("shuffle").className = s.shuffle ? "on" : "";
+          $("repeat").className = s.repeat === "off" ? "" : "on";
+          $("repeat").textContent = s.repeat === "one" ? "↻₁" : "↻";
+          for (const id of ["volume", "seek"])
+            if (hold !== id) $(id).value = s[id];
+          if (JSON.stringify(s.list) !== last) {
+            last = JSON.stringify(s.list);
+            $("list").replaceChildren(
+              ...s.list.map((t, i) => {
+                const b = document.createElement("button");
+                b.textContent = t;
+                b.onclick = () => send("track/" + i);
+                return b;
+              }),
+            );
+          }
+        }
+      } catch {
+        $("status").textContent = "SEM CONEXÃO";
+      }
+      setTimeout(tick, 900);
+    }
+    tick();
+  </script>
+</html>

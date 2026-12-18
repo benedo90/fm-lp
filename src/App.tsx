@@ -1,1821 +1,1630 @@
-
-
-import { useState, useEffect, useRef } from "react";
-import { invoke, convertFileSrc } from "@tauri-apps/api/core";
+import { useState, useMemo, useEffect, useRef } from "react";
+import type { CSSProperties, MouseEvent } from "react";
+import { invoke } from "@tauri-apps/api/core";
+import {
+  AudioLines,
+  Heart,
+  SlidersHorizontal,
+  LibraryBig,
+  ListMusic,
+  History,
+  ChartNoAxesColumn,
+  BookOpen,
+  Palette,
+  MonitorSmartphone,
+  Plus,
+  Search,
+  PanelLeftClose,
+  PanelLeftOpen,
+  Disc3,
+  Shuffle,
+  MoreHorizontal,
+  ChevronLeft,
+  Play,
+  Trash2,
+  GripVertical,
+  ArrowUp,
+  ArrowDown,
+  Tag,
+  ListStart,
+  ListEnd,
+  FolderInput,
+  Pencil,
+  CloudUpload,
+  X,
+  Check,
+  Radio,
+} from "lucide-react";
+import {
+  count,
+  formatTime,
+  groupAlbums,
+  albumKey,
+  known,
+  unique,
+  norm,
+  uid,
+  isPlaylist,
+  reorder,
+  elapsed,
+} from "./model";
+import type { Playlist, Track, Entry, Listen } from "./model";
+import {
+  desktop,
+  hosted,
+  loadTracks,
+  read,
+  save,
+  samples,
+  webRemove,
+} from "./storage";
+import { Cover } from "./art";
+import { usePlayer } from "./usePlayer";
+import { FullButton, IconButton, Mark, Mini, Modal, Now, Star } from "./ui";
+import {
+  Customize,
+  Diary,
+  Stats,
+  Revisit,
+  themes,
+  contrast,
+  readable,
+  defaultLook,
+} from "./personal";
+import type { Look } from "./personal";
+import { Devices, ImportPage, report } from "./transfer";
+import { OfflineIndicator } from "./offline";
 import "./App.css";
+import "./mobile.css";
+import "./studio.css";
+import { decode } from "./listens";
+import { SyncBox, useSync } from "./sync";
 
-type Track = {
-  path: string;
-  title: string;
-  artist: string;
-  album: string;
-  duration: number;
-  cover_art: string | null;
-};
-
-type Album = {
+type Item = {
   id: string;
   title: string;
-  artist: string;
-  tracks: Track[];
-  cover_art: string | null;
+  detail: string;
+  kind: "Álbum" | "Playlist" | "Faixa";
+  paths: string[];
+  cover?: Track;
 };
-
-type Playlist = {
-  id: string;
-  name: string;
-  description: string;
-  trackPaths: string[];
-  createdAt: string;
+type Tags = Record<string, string[]>;
+type Dialog = {
+  name: "new" | "edit" | "tags" | "del" | "drop" | "restore" | "add";
+  item?: Item;
+  perform?: () => void;
 };
-
-type ToolStatus = {
-  available: boolean;
-  version: string | null;
-  path: string | null;
-};
-
-type DownloadTools = [ToolStatus, ToolStatus];
-
-type SavedShuffleState = {
-  enabled: boolean;
-  history: string[];
-  forward: string[];
-  remaining: string[];
-};
-
-const SHUFFLE_STORAGE_KEY = "fm-lp-shuffle-state";
-
-function readSavedShuffleState(): SavedShuffleState {
-  const empty: SavedShuffleState = {
-    enabled: false,
-    history: [],
-    forward: [],
-    remaining: [],
-  };
-
-  try {
-    const saved = localStorage.getItem(SHUFFLE_STORAGE_KEY);
-    if (!saved) return empty;
-
-    const parsed: unknown = JSON.parse(saved);
-    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
-      return empty;
-    }
-
-    const value = parsed as Record<string, unknown>;
-    const paths = (item: unknown): string[] =>
-      Array.isArray(item)
-        ? item.filter((path): path is string => typeof path === "string")
-        : [];
-
-    return {
-      enabled: value.enabled === true,
-      history: paths(value.history),
-      forward: paths(value.forward),
-      remaining: paths(value.remaining),
-    };
-  } catch (error) {
-    console.warn("Estado do Shuffle inválido; usando valores padrão:", error);
-    return empty;
-  }
-}
-
-type RepeatMode = "off" | "all" | "one";
-
-function shufflePaths(paths: string[]): string[] {
-  const result = [...new Set(paths)];
-
-  for (let i = result.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1));
-
-    [result[i], result[j]] = [result[j], result[i]];
-  }
-
-  return result;
-}
-
-
-function App() {
-  // Estados principais
-  const [activePage, setActivePage] = useState("Home");
-  const [libraryView, setLibraryView] = useState("All");
-  const [isPlaying, setIsPlaying] = useState(false);
-  const [initialShuffleState] = useState(readSavedShuffleState);
-  const [shuffleEnabled, setShuffleEnabled] = useState(initialShuffleState.enabled);
-  const [repeatMode, setRepeatMode] = useState<RepeatMode>(() => {
-    const saved = localStorage.getItem("fm-lp-repeat-mode");
-    return saved === "all" || saved === "one"
-      ? saved
-      : "off";
-  });
-  const [musicFiles, setMusicFiles] = useState<Track[]>([]);
-  const [error, setError] = useState("");
-  const [currentTrack, setCurrentTrack] = useState<Track | null>(null);
-  const [currentTime, setCurrentTime] = useState(0);
-  const [duration, setDuration] = useState(0);
-  const [volume, setVolume] = useState(0.7);
-  const [selectedAlbum, setSelectedAlbum] = useState<Album | null>(null);
-  const [, setDownloadTools] = useState<DownloadTools | null>(null);
-  const [downloadUrl, setDownloadUrl] = useState("");
-  const [isDownloading, setIsDownloading] = useState(false);
-  const [downloadMessage, setDownloadMessage] = useState("");
-  const draggedTrackPathRef = useRef<string | null>(null);
-  const [dragOverTrackPath, setDragOverTrackPath] = useState<string | null>(null);
-  const [playlists, setPlaylists] = useState<Playlist[]>(() => {
-  const saved = localStorage.getItem("fm-lp-playlists");
-  return saved ? JSON.parse(saved) : [];
+const mainNav = [
+  ["Player", Disc3],
+  ["Biblioteca", LibraryBig],
+  ["Fila", ListMusic],
+  ["Revisitar", History],
+  ["Estatísticas", ChartNoAxesColumn],
+  ["Diário", BookOpen],
+] as const;
+const settings = [
+  ["Dispositivos", MonitorSmartphone],
+  ["Personalizar", Palette],
+] as const;
+const trackItem = (t: Track): Item => ({
+  id: t.path,
+  title: t.title,
+  detail: t.artist,
+  kind: "Faixa",
+  paths: [t.path],
+  cover: t,
 });
-  const [contextMenu, setContextMenu] = useState<{
-  x: number;
-  y: number;
-  tracks: Track[];
-  playlistId?: string;
-  sourcePlaylistId?: string;
-} | null>(null);
-  const [selectedPlaylist, setSelectedPlaylist] = useState<Playlist | null>(null);
-
-  const audioRef = useRef<HTMLAudioElement | null>(null);
-  const playbackQueueRef = useRef<string[] | null>(null);
-  const shuffleHistoryRef = useRef<string[]>([...initialShuffleState.history]);
-  const shuffleRemainingRef = useRef<string[]>([...initialShuffleState.remaining]);
-  const shuffleForwardRef = useRef<string[]>([...initialShuffleState.forward]);
-  const activePlaylistIdRef = useRef<string | null>(null);
-  const removedTrackIndexRef = useRef<number | null>(null);
-  const restoringTrackRef = useRef(false);
-  // Só recupera a posição ao abrir o app, nunca ao mudar para outra faixa.
-  const restorePositionRef = useRef<number | null>(null);
-
-  // Carrega a biblioteca e restaura o contexto na ordem correta.
-  useEffect(() => {
-    invoke<Track[]>("list_music")
-      .then((files) => {
-        setMusicFiles(files);
-        const availablePaths = new Set(files.map((track) => track.path));
-
-        // 1. Recupera a fila salva, descartando arquivos indisponíveis.
-        let savedQueue: string[] | null = null;
-        try {
-          const raw = localStorage.getItem("fm-lp-last-playback-queue");
-          if (raw) {
-            const parsed: unknown = JSON.parse(raw);
-            if (Array.isArray(parsed) && parsed.every((p) => typeof p === "string")) {
-              const filtered = [...new Set(parsed as string[])].filter((p) =>
-                availablePaths.has(p)
-              );
-              savedQueue = filtered.length > 0 ? filtered : null;
-            }
-          }
-        } catch (error) {
-          console.warn("Não foi possível restaurar a fila:", error);
-        }
-
-        // 2. Uma playlist existente é a fonte de verdade para sua ordem.
-        //    Se a playlist foi excluída, não mantemos sua fila órfã.
-        const savedPlaylistId = localStorage.getItem("fm-lp-active-playlist-id");
-        const savedPlaylist = savedPlaylistId
-          ? playlists.find((playlist) => playlist.id === savedPlaylistId)
-          : null;
-
-        if (savedPlaylistId) {
-          const validPlaylistPaths = savedPlaylist
-            ? [...new Set(savedPlaylist.trackPaths)].filter((path) =>
-                availablePaths.has(path)
-              )
-            : [];
-
-          playbackQueueRef.current =
-            validPlaylistPaths.length > 0 ? validPlaylistPaths : null;
-          activePlaylistIdRef.current =
-            validPlaylistPaths.length > 0 && savedPlaylist
-              ? savedPlaylist.id
-              : null;
-        } else {
-          playbackQueueRef.current = savedQueue;
-          activePlaylistIdRef.current = null;
-        }
-
-        // 3. Recupera e valida o histórico, avanço e pendentes do Shuffle.
-        const validQueue = new Set(
-          playbackQueueRef.current ?? files.map((track) => track.path)
-        );
-        shuffleHistoryRef.current = shuffleHistoryRef.current.filter((path) =>
-          validQueue.has(path)
-        );
-        shuffleForwardRef.current = shuffleForwardRef.current.filter((path) =>
-          validQueue.has(path)
-        );
-        shuffleRemainingRef.current = [
-          ...new Set(shuffleRemainingRef.current),
-        ].filter((path) => validQueue.has(path));
-
-        // 4. Recupera a faixa, deixando o áudio pausado até o usuário dar Play.
-        const lastPath = localStorage.getItem("fm-lp-last-track");
-        const lastTrack = files.find((track) => track.path === lastPath);
-        if (lastTrack) {
-          const savedPosition = Number(
-            localStorage.getItem("fm-lp-last-position") ?? "0"
-          );
-          restorePositionRef.current =
-            Number.isFinite(savedPosition) && savedPosition > 0
-              ? savedPosition
-              : 0;
-          restoringTrackRef.current = true;
-          setCurrentTrack(lastTrack);
-        }
-
-        if (!shuffleEnabled) {
-          shuffleHistoryRef.current = [];
-          shuffleForwardRef.current = [];
-          shuffleRemainingRef.current = [];
-        } else {
-          shuffleRemainingRef.current = shuffleRemainingRef.current.filter(
-            (path) => path !== lastTrack?.path
-          );
-        }
-
-        // Atualiza o armazenamento caso os caminhos salvos tenham mudado.
-        persistPlaybackState();
-        setError("");
-      })
-      .catch((err) => setError(String(err)));
-    // O carregamento ocorre uma única vez, com os dados iniciais das playlists.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
-  useEffect(() => {
-    invoke<DownloadTools>("check_download_tools")
-      .then(setDownloadTools)
-      .catch((error) => console.error("Erro ao verificar ferramentas:", error));
-  }, []);
-
-  useEffect(() => {
-    localStorage.setItem("fm-lp-playlists", JSON.stringify(playlists));
-  }, [playlists]);
-
-  const tracks = musicFiles;
-
-  function getQueuePaths(): string[] {
-    const available = new Set(tracks.map((track) => track.path));
-    const source = playbackQueueRef.current ?? tracks.map((track) => track.path);
-    return [...new Set(source)].filter((path) => available.has(path));
-  }
-
-  function persistPlaybackState(enabled = shuffleEnabled) {
-    localStorage.setItem(
-      "fm-lp-last-playback-queue",
-      JSON.stringify(playbackQueueRef.current)
-    );
-    localStorage.setItem(
-      "fm-lp-active-playlist-id",
-      activePlaylistIdRef.current ?? ""
-    );
-    localStorage.setItem(
-      SHUFFLE_STORAGE_KEY,
-      JSON.stringify({
-        enabled,
-        history: shuffleHistoryRef.current,
-        forward: shuffleForwardRef.current,
-        remaining: shuffleRemainingRef.current,
-      } satisfies SavedShuffleState)
-    );
-  }
-
-  function resetShuffleForSelection(selectedPath: string) {
-    shuffleHistoryRef.current = [];
-    shuffleForwardRef.current = [];
-    shuffleRemainingRef.current = shuffleEnabled
-      ? shufflePaths(getQueuePaths().filter((path) => path !== selectedPath))
-      : [];
-  }
-
-  function pruneShuffleToQueue() {
-    const valid = new Set(getQueuePaths());
-    shuffleHistoryRef.current = shuffleHistoryRef.current.filter((path) =>
-      valid.has(path)
-    );
-    shuffleForwardRef.current = shuffleForwardRef.current.filter((path) =>
-      valid.has(path)
-    );
-    shuffleRemainingRef.current = [
-      ...new Set(shuffleRemainingRef.current),
-    ].filter((path) => valid.has(path) && path !== currentTrack?.path);
-  }
-
-  // Começa uma seleção manual (álbum, playlist ou biblioteca geral).
-  function selectTrackInContext(
-    track: Track,
-    queue: string[] | null,
-    playlistId: string | null
-  ) {
-    playbackQueueRef.current = queue ? [...queue] : null;
-    activePlaylistIdRef.current = playlistId;
-    removedTrackIndexRef.current = null;
-    resetShuffleForSelection(track.path);
-    playTrack(track);
-  }
-
-  function toggleShuffle() {
-    const willEnable = !shuffleEnabled;
-    shuffleHistoryRef.current = [];
-    shuffleForwardRef.current = [];
-    shuffleRemainingRef.current = willEnable
-     ? shufflePaths(
-    getQueuePaths().filter((path) => path !== currentTrack?.path)
-  )
-      : [];
-    setShuffleEnabled(willEnable);
-    persistPlaybackState(willEnable);
-  }
-
-  
-  function toggleRepeat() {
-    const nextMode: RepeatMode =
-      repeatMode === "off"
-        ? "all"
-        : repeatMode === "all"
-          ? "one"
-          : "off";
-
-    setRepeatMode(nextMode);
-    localStorage.setItem("fm-lp-repeat-mode", nextMode);
-  }
-
-
-  // Agrupa as faixas que pertencem a álbuns
-  const albums: Album[] = Array.from(
-    tracks.reduce((groups, track) => {
-      const albumName = track.album.trim();
-
-      if (!albumName || albumName === "Álbum desconhecido") {
-        return groups;
-      }
-
-      const key = `${albumName}::${track.artist}`;
-      const existing = groups.get(key);
-
-      if (existing) {
-        existing.push(track);
-      } else {
-        groups.set(key, [track]);
-      }
-
-      return groups;
-    }, new Map<string, Track[]>())
-  ).map(([id, albumTracks]) => ({
-    id,
-    title: albumTracks[0].album,
-    artist: albumTracks[0].artist,
-    tracks: albumTracks,
-    cover_art:
-      albumTracks.find((track) => track.cover_art)?.cover_art ?? null,
-  }));
-
-  // Identifica as faixas avulsas
-  const singles = tracks.filter(
-    (track) =>
-      !track.album.trim() ||
-      track.album === "Álbum desconhecido"
-  );
-
-  // Combina álbuns e faixas avulsas
-  const libraryItems = [
-    ...albums.map((album) => ({
-      type: "album" as const,
-      id: album.id,
-      title: album.title,
-      artist: album.artist,
-      cover_art: album.cover_art,
-      tracks: album.tracks,
-    })),
-
-    ...singles.map((track) => ({
-      type: "track" as const,
-      id: track.path,
-      title: track.title,
-      artist: track.artist,
-      cover_art: track.cover_art,
-      track,
-    })),
-  ].sort((a, b) => a.title.localeCompare(b.title));
-
-  // Define o conteúdo de cada categoria da biblioteca
-  const visibleLibraryItems =
-    libraryView === "Albums"
-      ? libraryItems.filter((item) => item.type === "album")
-      : libraryView === "Tracks"
-        ? tracks.map((track) => ({
-            type: "track" as const,
-            id: track.path,
-            title: track.title,
-            artist: track.artist,
-            cover_art: track.cover_art,
-            track,
-          }))
-        : libraryItems;
-
-        
-const availableQueuePaths = getQueuePaths();
-
-const queueDisplayPaths = shuffleEnabled
-  ? [
-      ...(currentTrack &&
-      availableQueuePaths.includes(currentTrack.path)
-        ? [currentTrack.path]
-        : []),
-
-      ...[...shuffleForwardRef.current].reverse(),
-
-      ...shuffleRemainingRef.current,
-    ].filter((path) => availableQueuePaths.includes(path))
-  : availableQueuePaths;
-
-
-  // Reprodução: preserva a fila, a última faixa e a posição.
-  function playTrack(track: Track) {
-    const audio = audioRef.current;
-    if (!audio) return;
-
-    persistPlaybackState();
-
-    if (currentTrack?.path === track.path) {
-      audio.play().then(() => setIsPlaying(true)).catch((err) => {
-        console.error("Erro ao reproduzir:", err);
-        setIsPlaying(false);
-      });
-      return;
-    }
-
-    removedTrackIndexRef.current = null;
-    restorePositionRef.current = null;
-    setCurrentTime(0);
-    setDuration(0);
-    setCurrentTrack(track);
-    localStorage.setItem("fm-lp-last-track", track.path);
-    localStorage.setItem("fm-lp-last-position", "0");
-  }
-
-  async function handleDownload() {
-    if (!downloadUrl.trim() || isDownloading) return;
-    setIsDownloading(true);
-    setDownloadMessage("Preparando download...");
-
-    try {
-      const filePath = await invoke<string>("download_audio", { url: downloadUrl });
-      const updatedTracks = await invoke<Track[]>("list_music");
-      setMusicFiles(updatedTracks);
-      setDownloadMessage(`Download concluído: ${filePath}`);
-      setDownloadUrl("");
-    } catch (err) {
-      console.error("Erro no download:", err);
-      setDownloadMessage(`Erro: ${String(err)}`);
-    } finally {
-      setIsDownloading(false);
-    }
-  }
-
-  // Próxima: percorre o histórico de avanço antes de sortear novas faixas.
-  function nextTrack() {
-    if (!currentTrack || tracks.length === 0) return;
-    const queuePaths = getQueuePaths();
-    if (queuePaths.length === 0) return;
-    const available = new Set(queuePaths);
-
-    if (shuffleEnabled) {
-      while (shuffleForwardRef.current.length > 0) {
-        const forwardPath = shuffleForwardRef.current.pop();
-        const forwardTrack = tracks.find(
-          (track) => track.path === forwardPath && available.has(track.path)
-        );
-        if (forwardTrack) {
-          if (available.has(currentTrack.path)) {
-            shuffleHistoryRef.current.push(currentTrack.path);
-          }
-          playTrack(forwardTrack);
-          return;
-        }
-      }
-
-      if (queuePaths.length > 1) {
-        const candidates = queuePaths.filter((path) => path !== currentTrack.path);
-        shuffleRemainingRef.current = [
-          ...new Set(shuffleRemainingRef.current),
-        ].filter((path) => candidates.includes(path));
-
-        // Só reinicia o ciclo depois de esgotar as músicas pendentes.
-        if (shuffleRemainingRef.current.length === 0) {
-          shuffleRemainingRef.current = shufflePaths(candidates);
-        }
-
-        const randomPath = shuffleRemainingRef.current.shift();
-        const next = tracks.find((track) => track.path === randomPath);
-        if (next) {
-          if (available.has(currentTrack.path)) {
-            shuffleHistoryRef.current.push(currentTrack.path);
-          }
-          playTrack(next);
-          return;
-        }
-      }
-    }
-
-    // Sem Shuffle, mantém a navegação circular existente.
-    const currentIndex = queuePaths.indexOf(currentTrack.path);
-    const nextIndex = currentIndex >= 0
-      ? (currentIndex + 1) % queuePaths.length
-      : removedTrackIndexRef.current !== null
-        ? removedTrackIndexRef.current % queuePaths.length
-        : 0;
-    const next = tracks.find((track) => track.path === queuePaths[nextIndex]);
-    if (next) playTrack(next);
-  }
-
-  // Anterior: usa o histórico verdadeiro quando o Shuffle está ligado.
-  function previousTrack() {
-    if (!currentTrack || tracks.length === 0) return;
-    const queuePaths = getQueuePaths();
-    if (queuePaths.length === 0) return;
-    const available = new Set(queuePaths);
-
-    if (shuffleEnabled) {
-      while (shuffleHistoryRef.current.length > 0) {
-        const previousPath = shuffleHistoryRef.current.pop();
-        const previous = tracks.find(
-          (track) => track.path === previousPath && available.has(track.path)
-        );
-        if (previous) {
-          if (available.has(currentTrack.path)) {
-            shuffleForwardRef.current.push(currentTrack.path);
-          }
-          playTrack(previous);
-          return;
-        }
-      }
-      persistPlaybackState();
-      return;
-    }
-
-    const currentIndex = queuePaths.indexOf(currentTrack.path);
-    const previousIndex = currentIndex >= 0
-      ? (currentIndex - 1 + queuePaths.length) % queuePaths.length
-      : removedTrackIndexRef.current !== null
-        ? (removedTrackIndexRef.current - 1 + queuePaths.length) % queuePaths.length
-        : queuePaths.length - 1;
-    const previous = tracks.find((track) => track.path === queuePaths[previousIndex]);
-    if (previous) playTrack(previous);
-  }
-
-  function createPlaylist() {
-    const name = window.prompt("Nome da playlist:");
-    if (!name?.trim()) return;
-
-    const newPlaylist: Playlist = {
-      id: crypto.randomUUID(),
-      name: name.trim(),
-      description: "",
-      trackPaths: [],
-      createdAt: new Date().toISOString(),
-    };
-    setPlaylists((current) => [...current, newPlaylist]);
-    setSelectedPlaylist(newPlaylist);
-  }
-
-  function addTrackToPlaylist(playlistId: string, tracksToAdd: Track[]) {
-    const target = playlists.find((playlist) => playlist.id === playlistId);
-    if (!target) {
-      setContextMenu(null);
-      return;
-    }
-
-    const existing = new Set(target.trackPaths);
-    const pathsToAdd = [...new Set(tracksToAdd.map((track) => track.path))]
-      .filter((path) => !existing.has(path));
-    if (pathsToAdd.length === 0) {
-      setContextMenu(null);
-      return;
-    }
-
-    setPlaylists((current) => current.map((playlist) =>
-      playlist.id === playlistId
-        ? { ...playlist, trackPaths: [...playlist.trackPaths, ...pathsToAdd.filter(
-            (path) => !playlist.trackPaths.includes(path)
-          )] }
-        : playlist
-    ));
-    setSelectedPlaylist((current) =>
-      current?.id === playlistId
-        ? { ...current, trackPaths: [...current.trackPaths, ...pathsToAdd.filter(
-            (path) => !current.trackPaths.includes(path)
-          )] }
-        : current
-    );
-
-    if (activePlaylistIdRef.current === playlistId) {
-      const queue = playbackQueueRef.current ?? [];
-      const queueSet = new Set(queue);
-      playbackQueueRef.current = [
-        ...queue,
-        ...pathsToAdd.filter((path) => !queueSet.has(path)),
-      ];
-      if (shuffleEnabled) {
-        const remaining = new Set(shuffleRemainingRef.current);
-        for (const path of pathsToAdd) {
-          if (path !== currentTrack?.path && !remaining.has(path)) {
-            shuffleRemainingRef.current.push(path);
-          }
-        }
-      }
-      persistPlaybackState();
-    }
-
-    setContextMenu(null);
-  }
-
-  function removeTrackFromPlaylist(playlistId: string, trackPath: string) {
-    if (activePlaylistIdRef.current === playlistId && playbackQueueRef.current) {
-      const queue = playbackQueueRef.current;
-      const removedIndex = queue.indexOf(trackPath);
-      if (currentTrack?.path === trackPath && removedIndex !== -1) {
-        // Continua tocando a faixa retirada, mas guarda onde ela estava.
-        removedTrackIndexRef.current = removedIndex;
-      } else if (
-        removedTrackIndexRef.current !== null &&
-        removedIndex !== -1 &&
-        removedIndex < removedTrackIndexRef.current
-      ) {
-        removedTrackIndexRef.current -= 1;
-      }
-
-      const updatedQueue = queue.filter((path) => path !== trackPath);
-      if (updatedQueue.length === 0) {
-        activePlaylistIdRef.current = null;
-        playbackQueueRef.current = null;
-        removedTrackIndexRef.current = null;
-        resetShuffleForSelection(currentTrack?.path ?? "");
-      } else {
-        playbackQueueRef.current = updatedQueue;
-        pruneShuffleToQueue();
-      }
-      persistPlaybackState();
-    }
-
-    setPlaylists((current) => current.map((playlist) =>
-      playlist.id === playlistId
-        ? { ...playlist, trackPaths: playlist.trackPaths.filter(
-            (path) => path !== trackPath
-          ) }
-        : playlist
-    ));
-    setSelectedPlaylist((current) =>
-      current?.id === playlistId
-        ? { ...current, trackPaths: current.trackPaths.filter(
-            (path) => path !== trackPath
-          ) }
-        : current
-    );
-  }
-
-  function deletePlaylist(playlistId: string) {
-    if (!window.confirm("Deseja realmente excluir esta playlist?")) return;
-
-    if (activePlaylistIdRef.current === playlistId) {
-      // Os arquivos não são excluídos. A reprodução retorna à biblioteca.
-      activePlaylistIdRef.current = null;
-      playbackQueueRef.current = null;
-      removedTrackIndexRef.current = null;
-      resetShuffleForSelection(currentTrack?.path ?? "");
-      persistPlaybackState();
-    }
-    setPlaylists((current) => current.filter((playlist) => playlist.id !== playlistId));
-    setSelectedPlaylist((current) => current?.id === playlistId ? null : current);
-    setContextMenu(null);
-  }
-
-  function reorderPlaylist(
-    playlistId: string,
-    draggedPath: string,
-    targetPath: string
-  ) {
-    if (draggedPath === targetPath) return;
-
-    const reorder = (paths: string[]) => {
-      const updated = [...paths];
-      const fromIndex = updated.indexOf(draggedPath);
-      const toIndex = updated.indexOf(targetPath);
-      if (fromIndex === -1 || toIndex === -1) return paths;
-      const [moved] = updated.splice(fromIndex, 1);
-      updated.splice(toIndex, 0, moved);
-      return updated;
-    };
-
-    if (activePlaylistIdRef.current === playlistId && playbackQueueRef.current) {
-      playbackQueueRef.current = reorder(playbackQueueRef.current);
-      persistPlaybackState();
-    }
-
-    setPlaylists((current) => current.map((playlist) =>
-      playlist.id === playlistId
-        ? { ...playlist, trackPaths: reorder(playlist.trackPaths) }
-        : playlist
-    ));
-    setSelectedPlaylist((current) =>
-      current?.id === playlistId
-        ? { ...current, trackPaths: reorder(current.trackPaths) }
-        : current
-    );
-  }
-
-  // Formata a duração
-  function formatTime(seconds: number) {
-    if (!Number.isFinite(seconds)) return "00:00";
-
-    const minutes = Math.floor(seconds / 60);
-    const remainingSeconds = Math.floor(seconds % 60);
-
-    return `${String(minutes).padStart(2, "0")}:${String(
-      remainingSeconds
-    ).padStart(2, "0")}`;
-  }
-
-  // Inicia a reprodução quando a faixa atual muda
-  useEffect(() => {
-    const audio = audioRef.current;
-
-    if (!currentTrack || !audio) return;
-
-    if (restoringTrackRef.current) {
-  restoringTrackRef.current = false;
-  setIsPlaying(false);
-  return;
+function safeList() {
+  const lists = read<unknown>("playlists", null);
+  if (Array.isArray(lists) && lists.every(isPlaylist)) return lists;
+  try {
+    const old = localStorage.getItem("fm-lp-playlists");
+    if (old) localStorage.setItem("fm-lp-playlists-recovery", old);
+  } catch {}
+  return [] as Playlist[];
 }
 
-    audio.volume = volume;
-
-    audio
-      .play()
-      .then(() => {
-        setIsPlaying(true);
+export default function App() {
+  const [mobileMore, setMobileMore] = useState(false);
+  const [filters, setFilters] = useState(false);
+  const searchOpen = () => {
+    go("Biblioteca");
+    setFilters(true);
+    requestAnimationFrame(() =>
+      document.querySelector<HTMLInputElement>("#search")?.focus(),
+    );
+  };
+  const [page, pageSet] = useState("Player"),
+    [tab, tabSet] = useState("Tudo"),
+    [detail, open] = useState(""),
+    [related, filter] = useState(""),
+    [query, search] = useState(""),
+    [sort, order] = useState("Título");
+  const [lists, setLists] = useState<Playlist[]>(safeList);
+  const [tags, setTags] = useState<Tags>(() => read("tags", {}));
+  const [fav, setFav] = useState<string[]>(() => read("favorites", []));
+  const [notes, setNotes] = useState<Entry[]>(() => read("notes", []));
+  const [look, setLook] = useState<Look>(() => {
+    const old = read<Look>("look", defaultLook);
+    return old.theme === 0 &&
+      !old.bg &&
+      !old.accent &&
+      !read("studio-seen", false)
+      ? { ...old, theme: 6 }
+      : old;
+  });
+  const [files, setFiles] = useState<Track[]>([]),
+    [ready, init] = useState(false);
+  const [busy, wait] = useState(""),
+    [toast, message] = useState("");
+  const [compact, collapse] = useState(false),
+    [limit, show] = useState(80);
+  const [dialog, showDialog] = useState<Dialog | null>(null),
+    [draft, write] = useState(""),
+    [desc, describe] = useState("");
+  const [menu, pop] = useState<{
+    item: Item;
+    x: number;
+    y: number;
+    source?: string;
+  } | null>(null);
+  const [drag, dragging] = useState("");
+  const area = useRef<HTMLElement>(null),
+    timer = useRef<number>(0);
+  const tracks = files.length ? files : samples;
+  function notify(s: string) {
+    message(s);
+    clearTimeout(timer.current);
+    timer.current = window.setTimeout(() => message(""), 5500);
+  }
+  async function refresh() {
+    setFiles(await loadTracks());
+    init(true);
+  }
+  useEffect(() => {
+    let live = true;
+    loadTracks()
+      .then((ts) => {
+        if (live) {
+          setFiles(ts);
+          init(true);
+        }
       })
-      .catch((err) => {
-        console.error("Erro ao reproduzir:", err);
-        setIsPlaying(false);
+      .catch((e) => {
+        if (live) {
+          notify("Falha ao ler o acervo. " + String(e));
+          init(true);
+        }
       });
-  }, [currentTrack]);
-
-  // Alterna entre reproduzir e pausar
-  function togglePlayback() {
-    const audio = audioRef.current;
-
-    if (!audio || !currentTrack) return;
-
-    if (audio.paused) {
-      audio
-        .play()
-        .then(() => setIsPlaying(true))
-        .catch((err) => {
-          console.error("Erro ao reproduzir:", err);
-          setIsPlaying(false);
-        });
-    } else {
-      audio.pause();
-      setIsPlaying(false);
+    const fail = () =>
+      notify(
+        "Armazenamento cheio ou indisponível. Exporte seus dados em Dispositivos.",
+      );
+    window.addEventListener("fm-storage-error", fail);
+    return () => {
+      live = false;
+      window.removeEventListener("fm-storage-error", fail);
+    };
+  }, []);
+  useEffect(() => {
+    save("playlists", lists);
+  }, [lists]);
+  useEffect(() => {
+    save("tags", tags);
+  }, [tags]);
+  useEffect(() => {
+    save("favorites", fav);
+  }, [fav]);
+  useEffect(() => {
+    save("notes", notes);
+  }, [notes]);
+  useEffect(() => {
+    save("look", look);
+    save("studio-seen", true);
+  }, [look]);
+  const p = usePlayer(tracks, lists, ready, notify);
+  const { q, current, map } = p;
+  const sync = useSync(p, ready);
+  const src = p.full ? "Player" : page;
+  const albums = useMemo(
+    () =>
+      groupAlbums(tracks).map((a): Item => ({
+        id: a.id,
+        title: a.title,
+        kind: "Álbum",
+        detail: a.artist,
+        paths: a.tracks.map((t) => t.path),
+        cover: a.tracks.find((t) => t.cover_art) || a.tracks[0],
+      })),
+    [tracks],
+  );
+  const playlists = useMemo(
+    () =>
+      lists.map((l): Item => ({
+        id: "list:" + l.id,
+        title: l.name,
+        detail: l.description || count(l.trackPaths.length),
+        kind: "Playlist",
+        paths: l.trackPaths,
+        cover: l.trackPaths.map((x) => map.get(x)).find(Boolean),
+      })),
+    [lists, map],
+  );
+  const collections = [...albums, ...playlists];
+  const active = collections.find((x) => x.id === detail);
+  const source = collections.find((x) => x.id === q.source);
+  const label =
+    source?.title ||
+    (q.source === "all"
+      ? files.length
+        ? "Biblioteca"
+        : "Demonstração"
+      : "Fila pessoal");
+  const all = useMemo(() => tracks.map((t) => t.path), [tracks]);
+  const fields = useMemo(
+    () => unique(Object.values(tags).flat()).sort(),
+    [tags],
+  );
+  const like = (t: Track) =>
+    setFav((f) =>
+      f.includes(t.path) ? f.filter((x) => x !== t.path) : [...f, t.path],
+    );
+  const liked = (t: Track) => fav.includes(t.path);
+  function go(next: string) {
+    setMobileMore(false);
+    setFilters(false);
+    if (p.full && next !== "Player") void p.fullscreen(false);
+    pageSet(next);
+    open("");
+    pop(null);
+    search("");
+    filter("");
+    tabSet("Tudo");
+    show(80);
+    if (area.current) area.current.scrollTop = 0;
+  }
+  function details(id: string) {
+    go("Biblioteca");
+    open(id);
+  }
+  function displayAlbum(t: Track) {
+    if (known(t)) details(albumKey(t));
+    else {
+      go("Biblioteca");
+      tabSet("Faixas");
+      search(t.artist);
     }
   }
-
-  return (
-    <main className={`app ${activePage === "Home" ? "app-home" : ""}`}>
-      <audio
-        ref={audioRef}
-        src={
-          currentTrack
-            ? convertFileSrc(currentTrack.path)
-            : undefined
-        }
-        volume={volume}
-        
-        onLoadedMetadata={(event) => {
-          const audio = event.currentTarget;
-          setDuration(audio.duration);
-
-          const pendingPosition = restorePositionRef.current;
-          restorePositionRef.current = null;
-          const restoredTime =
-            pendingPosition !== null &&
-            Number.isFinite(pendingPosition) &&
-            Number.isFinite(audio.duration)
-              ? Math.min(Math.max(0, pendingPosition), Math.max(0, audio.duration - 1))
-              : 0;
-
-          audio.currentTime = restoredTime;
-          setCurrentTime(restoredTime);
+  function showMenu(item: Item, e: MouseEvent, source?: string) {
+    e.preventDefault();
+    e.stopPropagation();
+    pop({
+      item,
+      x: Math.max(8, Math.min(innerWidth - 264, e.clientX)),
+      y: Math.max(8, Math.min(innerHeight - 375, e.clientY)),
+      source,
+    });
+  }
+  const actions = {
+    go,
+    viewAlbum: displayAlbum,
+    menu: (t: Track, e: MouseEvent) => showMenu(trackItem(t), e),
+    fav: like,
+    liked,
+  };
+  function modal(name: Dialog["name"], item?: Item, perform?: () => void) {
+    pop(null);
+    showDialog({ name, item, perform });
+    write(
+      name === "tags" && item
+        ? (tags[item.id] || []).join(", ")
+        : name === "edit"
+          ? item!.title
+          : "",
+    );
+    describe(
+      name === "edit"
+        ? lists.find((l) => "list:" + l.id === item?.id)?.description || ""
+        : "",
+    );
+  }
+  useEffect(() => {
+    const k = (e: KeyboardEvent) => {
+      if (e.key === "Escape") pop(null);
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k" && !dialog) {
+        e.preventDefault();
+        searchOpen();
+      }
+    };
+    window.addEventListener("keydown", k);
+    return () => window.removeEventListener("keydown", k);
+  });
+  async function run(fn: () => Promise<void>) {
+    if (busy) return;
+    wait("Processando…");
+    try {
+      await fn();
+    } catch (e) {
+      notify(String(e).slice(0, 380));
+    } finally {
+      wait("");
+    }
+  }
+  function update(id: string, fn: (paths: string[]) => string[]) {
+    if (id === "queue") {
+      const next = fn(q.order);
+      p.setQ({
+        ...q,
+        base: next,
+        order: next,
+        source: "custom",
+        history: [],
+        gap: next.includes(q.path)
+          ? undefined
+          : Math.max(0, q.order.indexOf(q.path)),
+      });
+    } else
+      setLists((old) =>
+        old.map((l) =>
+          "list:" + l.id === id ? { ...l, trackPaths: fn(l.trackPaths) } : l,
+        ),
+      );
+  }
+  function remove(source: string, path: string) {
+    update(source, (items) => items.filter((x) => x !== path));
+    pop(null);
+    notify(
+      source === "queue"
+        ? "Faixa retirada da fila."
+        : "Faixa retirada da playlist.",
+    );
+  }
+  function submit() {
+    if (!dialog) return;
+    const { item, name } = dialog;
+    if (name === "new") {
+      if (!draft.trim()) return;
+      const id = uid();
+      setLists([
+        ...lists,
+        {
+          id,
+          name: draft.trim(),
+          description: desc.trim(),
+          trackPaths: unique(item?.paths || []),
+          createdAt: new Date().toISOString(),
+        },
+      ]);
+      details("list:" + id);
+    } else if (name === "edit" && item && draft.trim()) {
+      setLists(
+        lists.map((l) =>
+          "list:" + l.id === item.id
+            ? { ...l, name: draft.trim(), description: desc.trim() }
+            : l,
+        ),
+      );
+    } else if (name === "tags" && item) {
+      const clean = unique(
+        draft
+          .split(",")
+          .map((x) => x.trim().replace(/^#/, "").toLowerCase())
+          .filter(Boolean),
+      );
+      setTags({ ...tags, [item.id]: clean });
+      filter("");
+    } else if (name === "del" && item) {
+      setLists(lists.filter((l) => "list:" + l.id !== item.id));
+      setTags((old) => {
+        const copy = { ...old };
+        delete copy[item.id];
+        return copy;
+      });
+      if (detail === item.id) open("");
+      notify("Playlist excluída. Os arquivos foram mantidos.");
+    } else if (name === "drop" && item) {
+      void run(async () => {
+        await webRemove(item.id);
+        await refresh();
+        notify("Cópia offline removida.");
+      });
+    } else if (name === "restore") {
+      dialog.perform?.();
+    }
+    showDialog(null);
+  }
+  function exportFiles(item: Item) {
+    pop(null);
+    void run(async () => {
+      const paths = item.paths.filter((x) => map.has(x) && !map.get(x)?.demo);
+      if (!paths.length) {
+        notify("Escolha arquivos importados para copiar.");
+        return;
+      }
+      const res = await invoke<number[] | null>("export_music", { paths });
+      if (res) notify(report(res));
+    });
+  }
+  async function backup() {
+    const data = JSON.stringify({
+      fm: 1,
+      lists,
+      tags,
+      fav,
+      notes,
+      look,
+      log: p.log,
+      index: files.map(({ path, title, artist, size }) => ({
+        path,
+        title,
+        artist,
+        size,
+      })),
+    });
+    if (desktop) {
+      if (await invoke("save_backup", { data, stats: false }))
+        notify("Cópia de segurança salva.");
+    } else {
+      const link = document.createElement("a");
+      link.download = "FM-LP.json";
+      link.href = URL.createObjectURL(
+        new Blob([data], { type: "application/json" }),
+      );
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+    }
+  }
+  async function restore(f: File) {
+    if (f.size > 16 * 1024 * 1024)
+      throw Error("Arquivo de dados muito grande.");
+    const data = JSON.parse(await f.text());
+    const validStrings = (x: unknown): x is string[] =>
+      Array.isArray(x) && x.every((k) => typeof k === "string");
+    const legacy = Array.isArray(data);
+    const pl = legacy ? data : data?.lists;
+    if (
+      !Array.isArray(pl) ||
+      !pl.every(
+        (l: Playlist) =>
+          isPlaylist(l) &&
+          (!l.description || typeof l.description === "string"),
+      )
+    )
+      throw Error("Playlists inválidas.");
+    const dict = new Map<string, string>();
+    if (!legacy) {
+      const color = (s: string) =>
+        !s || (typeof s === "string" && /^#[\da-f]{6}$/i.test(s));
+      if (
+        data.fm !== 1 ||
+        !validStrings(data.fav) ||
+        !data.tags ||
+        !Object.values(data.tags).every(validStrings) ||
+        !Array.isArray(data.index) ||
+        !data.index.every(
+          (v: Track) =>
+            v &&
+            [v.title, v.artist, v.path].every((k) => typeof k === "string"),
+        ) ||
+        !data.look ||
+        !Number.isInteger(data.look.theme) ||
+        !themes[data.look.theme] ||
+        !color(data.look.bg) ||
+        !color(data.look.player) ||
+        !color(data.look.accent)
+      )
+        throw Error("Arquivo incompatível.");
+      for (const ls of [data.notes, data.log])
+        if (
+          !Array.isArray(ls) ||
+          !ls.every(
+            (x: Listen & Entry) =>
+              Number.isFinite(x.time) &&
+              [
+                x.path,
+                x.artist,
+                x.title,
+                ...(ls === data.log ? [x.album, x.source] : [x.text, x.id]),
+              ].every((v) => typeof v === "string") &&
+              (ls !== data.log || Number.isFinite(x.seconds)),
+          )
+        )
+          throw Error("Histórico inválido.");
+      decode(data);
+      const signature = (x: Track) =>
+        JSON.stringify([x.size, norm(x.title), norm(x.artist)]);
+      const byTrack = new Map<string, Track[]>();
+      for (const x of files) {
+        const key = signature(x);
+        const bucket = byTrack.get(key) || [];
+        bucket.push(x);
+        byTrack.set(key, bucket);
+      }
+      for (const old of data.index) {
+        const matches = byTrack.get(signature(old)) || [];
+        if (matches.length === 1 && !map.has(old.path))
+          dict.set(old.path, matches[0].path);
+      }
+    }
+    const remap = (x: string) => dict.get(x) || x;
+    modal("restore", undefined, () => {
+      const incoming = pl.map((l: Playlist) => ({
+        ...l,
+        trackPaths: unique(l.trackPaths.map(remap)),
+      }));
+      setLists(
+        legacy
+          ? [
+              ...lists.filter(
+                (l) => !incoming.some((x: Playlist) => x.id === l.id),
+              ),
+              ...incoming,
+            ]
+          : incoming,
+      );
+      if (!legacy) {
+        setFav(unique(data.fav.map(remap)));
+        setNotes(data.notes.map((n: Entry) => ({ ...n, path: remap(n.path) })));
+        setTags(
+          Object.fromEntries(
+            Object.entries(data.tags).map(([k, v]) => [
+              remap(k),
+              v as string[],
+            ]),
+          ),
+        );
+        setLook(data.look);
+        p.replaceLog(
+          data.log.map((l: Listen) => ({ ...l, path: remap(l.path) })),
+        );
+      }
+      notify("Dados restaurados.");
+      go("Biblioteca");
+    });
+  }
+  const theme = themes[look.theme] || themes[6];
+  const bg = look.bg && readable(look.bg, theme[6]) ? look.bg : theme[2];
+  const accent = look.accent || theme[1];
+  const light = contrast(theme[2]) > 0.4;
+  const plbg = look.player || (look.theme === 6 ? "#101013" : bg);
+  const playLight = contrast(plbg) > 0.18;
+  const style = {
+    "--plbg": plbg,
+    "--plfg": playLight ? "#141414" : "#fafafa",
+    "--plmuted": playLight ? "#504f52" : "#b8b8bd",
+    "--placcent": readable(accent, plbg)
+      ? accent
+      : playLight
+        ? "#46520b"
+        : "#c1d958",
+    "--darkbg": light ? "#141417" : theme[3],
+    "--signal": readable(accent, light ? "#141417" : theme[3])
+      ? accent
+      : "#c1d958",
+    "--accent":
+      readable(accent, bg) && readable(accent, theme[3])
+        ? accent
+        : light
+          ? "#4b5e05"
+          : theme[1],
+    "--button": accent,
+    "--ink": contrast(accent) > 0.18 ? "#10140d" : "#fff",
+    "--bg": bg,
+    "--side": theme[3],
+    "--surface": theme[4],
+    "--fg": theme[5],
+    "--muted": theme[6],
+    "--line": theme[7],
+  } as CSSProperties;
+  const isQueue = src === "Fila";
+  const listId = isQueue
+    ? "queue"
+    : active?.kind === "Playlist"
+      ? active.id
+      : undefined;
+  const visiblePaths = isQueue ? q.order : active?.paths || all;
+  function row(path: string, index: number, items: string[]) {
+    const t = map.get(path),
+      on = current?.path === path;
+    const shift = (to: string) => {
+      if (listId && to) update(listId, (arr) => reorder(arr, path, to));
+    };
+    const start = () => {
+      if (!t) return;
+      if (isQueue) {
+        if (on) p.toggle();
+        else p.jump(path);
+      } else if (active) p.choose(active.paths, active.id, path);
+      else if (
+        tab === "Favoritas" ||
+        related ||
+        query.trim() ||
+        sort !== "Título"
+      )
+        p.choose(pool.paths, "custom", path);
+      else p.choose(all, "all", path);
+    };
+    return (
+      <div
+        className={"row" + (on ? " on" : "") + (drag === path ? " over" : "")}
+        key={path}
+        draggable={!!listId}
+        onDragStart={(e) => {
+          if (!listId) return;
+          e.dataTransfer.setData("text/fm", path);
+          e.dataTransfer.effectAllowed = "move";
         }}
-
-        onTimeUpdate={(event) => {
-          const time = event.currentTarget.currentTime;
-
-          setCurrentTime(time);
-
-          localStorage.setItem(
-            "fm-lp-last-position",
-            String(time)
-          );
-        }}
-
-        
-        onEnded={() => {
-          setIsPlaying(false);
-
-          const audio = audioRef.current;
-          const queuePaths = getQueuePaths();
-
-          // REPEAT ONE — Repete a música atual
-          if (
-            repeatMode === "one" ||
-            (repeatMode === "all" && queuePaths.length === 1)
-          ) {
-            if (!audio) return;
-
-            audio.currentTime = 0;
-            setCurrentTime(0);
-
-            audio
-              .play()
-              .then(() => setIsPlaying(true))
-              .catch((error) => {
-                console.error("Erro ao repetir música:", error);
-                setIsPlaying(false);
-              });
-
-            return;
+        onDragOver={(e) => {
+          if (listId) {
+            e.preventDefault();
+            dragging(path);
           }
-
-          // REPEAT OFF — Para ao terminar a fila
-          if (repeatMode === "off") {
-            if (!currentTrack || queuePaths.length === 0) return;
-
-            if (shuffleEnabled) {
-              const hasForward = shuffleForwardRef.current.some(
-                (path) => queuePaths.includes(path)
-              );
-
-              const hasRemaining = shuffleRemainingRef.current.some(
-                (path) =>
-                  path !== currentTrack.path &&
-                  queuePaths.includes(path)
-              );
-
-              if (!hasForward && !hasRemaining) {
-                return;
-              }
-            } else {
-              const lastPath = queuePaths[queuePaths.length - 1];
-
-              if (currentTrack.path === lastPath) {
-                return;
-              }
-            }
-          }
-
-          // REPEAT ALL ou músicas ainda pendentes
-          nextTrack();
         }}
-
-        onError={() => {
-          console.error("Não foi possível carregar o arquivo de áudio.");
-          setIsPlaying(false);
+        onDrop={(e) => {
+          e.preventDefault();
+          const before = e.dataTransfer.getData("text/fm");
+          if (listId && before)
+            update(listId, (arr) => reorder(arr, before, path));
+          dragging("");
         }}
-      />
-
-      {/* SIDEBAR */}
-      <aside className="sidebar">
-        <div className="brand">
-          <span className="brand-symbol">◉</span>
-          <span>FM LP</span>
-        </div>
-
-        <div className="nav-section">
-          <span className="section-label">MENU</span>
-
-          {["Home", "Library", "Queue", "Revisit", "Stats", "Diary", "Import"].map((page) => (
-            <button
-              key={page}
-              className={`nav-item ${
-                activePage === page ? "active" : ""
-              }`}
-              onClick={() => setActivePage(page)}
+        onDragEnd={() => dragging("")}
+        onContextMenu={(e) => {
+          if (t) showMenu(trackItem(t), e, listId);
+        }}
+      >
+        {listId && <GripVertical className="grip" size={16} />}
+        <button className="rowmain" onClick={start} disabled={!t}>
+          <span className="index">
+            {on && p.playing ? (
+              <AudioLines size={16} />
+            ) : (
+              String(index + 1).padStart(2, "0")
+            )}
+          </span>
+          <Cover track={t} />
+          <span className="meta">
+            <b>{t?.title || path.split(/[\\/]/).pop()}</b>
+            <small>{t?.artist || "Arquivo indisponível"}</small>
+          </span>
+        </button>
+        {t && (
+          <>
+            <span className="album-name">{t.album}</span>
+            <time>{formatTime(t.duration)}</time>
+            <Star on={liked(t)} click={() => like(t)} />
+          </>
+        )}
+        {listId && (
+          <div className="adjust">
+            <IconButton
+              name="Mover para cima"
+              onClick={() => shift(items[index - 1])}
+              disabled={index === 0}
             >
-              {page}
-            </button>
-          ))}
-        </div>
-
-        <div className="nav-section nav-tools">
-          <span className="section-label">PERSONALIZAÇÃO</span>
-
-          <button
-            className={`nav-item ${
-              activePage === "Customize" ? "active" : ""
-            }`}
-            onClick={() => setActivePage("Customize")}
+              <ArrowUp />
+            </IconButton>
+            <IconButton
+              name="Mover para baixo"
+              onClick={() => shift(items[index + 1])}
+              disabled={index === items.length - 1}
+            >
+              <ArrowDown />
+            </IconButton>
+          </div>
+        )}
+        {t ? (
+          <IconButton
+            name={"Opções de " + t.title}
+            onClick={(e) => showMenu(trackItem(t), e, listId)}
           >
-            Customize interface
+            <MoreHorizontal />
+          </IconButton>
+        ) : (
+          listId && (
+            <IconButton
+              name="Remover indisponível"
+              onClick={() => remove(listId, path)}
+            >
+              <Trash2 />
+            </IconButton>
+          )
+        )}
+      </div>
+    );
+  }
+  function chip(tag: string) {
+    return (
+      <button
+        className="tag"
+        key={tag}
+        onClick={() => {
+          go("Biblioteca");
+          filter(tag);
+        }}
+      >
+        #{tag}
+      </button>
+    );
+  }
+  function card(item: Item) {
+    const t = item.cover;
+    return (
+      <article
+        key={item.id}
+        className="card"
+        onContextMenu={(e) => showMenu(item, e)}
+      >
+        <button
+          className="card-main"
+          onClick={() =>
+            item.kind === "Faixa"
+              ? p.choose(all, "all", item.id)
+              : details(item.id)
+          }
+        >
+          <div className="square">
+            <Cover track={t} alt={item.title} />
+            {item.kind === "Playlist" && (
+              <span>
+                <ListMusic />
+              </span>
+            )}
+          </div>
+          <div className="meta">
+            <b>{item.title}</b>
+            <small>{item.detail}</small>
+          </div>
+        </button>
+        <IconButton
+          name={"Opções de " + item.title}
+          onClick={(e) => showMenu(item, e)}
+        >
+          <MoreHorizontal />
+        </IconButton>
+        <div className="inline wrap">{(tags[item.id] || []).map(chip)}</div>
+      </article>
+    );
+  }
+  const pool = useMemo(() => {
+    const has = (i: Item) =>
+      (!related || tags[i.id]?.includes(related)) &&
+      norm([i.title, i.detail, ...(tags[i.id] || [])].join(" ")).includes(
+        norm(query),
+      );
+    const groups = (
+      tab === "Álbuns"
+        ? albums
+        : tab === "Playlists"
+          ? playlists
+          : tab === "Tudo"
+            ? collections
+            : []
+    ).filter(has);
+    const songs = (
+      tab === "Tudo" || tab === "Faixas"
+        ? tracks.filter(
+            (x) => tab === "Faixas" || query.trim() || related || !known(x),
+          )
+        : tab === "Favoritas"
+          ? tracks.filter(liked)
+          : []
+    ).filter((x) => has({ ...trackItem(x), detail: x.artist + " " + x.album }));
+    const cmp = (a: Item, b: Item) =>
+      (sort === "Artista" ? a.detail.localeCompare(b.detail, "pt-BR") : 0) ||
+      a.title.localeCompare(b.title, "pt-BR", { numeric: true });
+    return {
+      groups: groups.sort(cmp),
+      paths: songs
+        .sort((a, b) => cmp(trackItem(a), trackItem(b)))
+        .map((t) => t.path),
+    };
+  }, [query, tab, related, sort, tracks, lists, fav, tags]);
+  const more = (n: number) =>
+    limit < n && (
+      <button className="btn" onClick={() => show(limit + 80)}>
+        Mostrar mais · {n - limit}
+      </button>
+    );
+  const caption = (t: string) =>
+    t === "Player" ? "Tocando agora" : t === "Estatísticas" ? "Escutas" : t;
+  function navigation(
+    links: readonly (readonly [string, typeof AudioLines])[],
+  ) {
+    return links.map(([title, Icon]) => (
+      <button
+        className={
+          (
+            title === "Favoritas"
+              ? src === "Biblioteca" && tab === "Favoritas"
+              : src === title &&
+                !(title === "Biblioteca" && tab === "Favoritas")
+          )
+            ? "nav selected"
+            : "nav"
+        }
+        key={title}
+        aria-label={title}
+        title={caption(title)}
+        onClick={() => {
+          if (title === "Favoritas") {
+            go("Biblioteca");
+            tabSet(title);
+          } else go(title);
+        }}
+      >
+        <Icon />
+        <span>{caption(title)}</span>
+        {title === "Dispositivos" && p.hub && <i />}
+      </button>
+    ));
+  }
+  const mi = menu?.item;
+  const matches = useMemo(
+    () =>
+      related || query
+        ? unique([
+            ...pool.groups.flatMap((i) => i.paths),
+            ...pool.paths,
+          ]).filter((x) => map.has(x))
+        : [],
+    [related, query, pool, map],
+  );
+  const title = active && src === "Biblioteca" ? active.title : src;
+  return (
+    <main
+      style={style}
+      className={[
+        "app",
+        light ? "light" : "dark",
+        look.theme === 6 ? "studio" : "",
+        look.ambience ? "glow" : "",
+        compact ? "thin" : "",
+        p.full ? "full" : "",
+        look.compact ? "dense" : "",
+        src === "Player" ? "home" : "",
+      ].join(" ")}
+    >
+      {sync.prompt}
+      <audio ref={p.audio} preload="metadata" playsInline {...p.events} />
+      <aside>
+        <button
+          className="brand"
+          onClick={() => go("Player")}
+          aria-label="FM LP"
+        >
+          <Mark />
+          <span>FM LP</span>
+        </button>
+        <button
+          className="side-search"
+          onClick={searchOpen}
+          aria-label="Buscar"
+        >
+          <Search size={19} />
+          <span>Buscar</span>
+          <kbd>Ctrl K</kbd>
+        </button>
+        <nav>
+          {navigation([
+            mainNav[0],
+            mainNav[1],
+            ["Favoritas", Heart],
+            mainNav[2],
+            mainNav[3],
+            mainNav[4],
+            mainNav[5],
+          ])}
+        </nav>
+        <div className="side-lists">
+          <div className="head">
+            <span className="mono">Playlists</span>
+            <IconButton name="Nova playlist" onClick={() => modal("new")}>
+              <Plus />
+            </IconButton>
+          </div>
+          <div className="my-lists">
+            {playlists.map((i) => (
+              <button
+                className={detail === i.id ? "active" : ""}
+                key={i.id}
+                onClick={() => details(i.id)}
+                onContextMenu={(e) => showMenu(i, e)}
+              >
+                <ListMusic size={16} />
+                <span>{i.title}</span>
+              </button>
+            ))}
+          </div>
+          {!lists.length && (
+            <button className="first" onClick={() => modal("new")}>
+              Criar primeira playlist
+            </button>
+          )}
+        </div>
+        <div className="foot-nav">
+          {navigation(settings)}
+          <button
+            className={"nav import " + (src === "Importar" ? "selected" : "")}
+            title="Importar"
+            aria-label="Importar"
+            onClick={() => go("Importar")}
+          >
+            <FolderInput />
+            <span>Importar</span>
           </button>
         </div>
-
-        <div className="sidebar-bottom">
-          <span className="section-label">SUA MÚSICA</span>
-          <p>
-            Um espaço para ouvir
-            <br />
-            o que é seu.
-          </p>
-        </div>
       </aside>
-
-      {/* CONTEÚDO PRINCIPAL */}
-      <section className="main-content">
-        <header className="topbar">
-          <span className="breadcrumb">
-            COLEÇÃO / {activePage.toUpperCase()}
-          </span>
-          <span className="status">● OFFLINE</span>
-        </header>
-
-        {/* HOME */}
-        {activePage === "Home" && (
-          <section className="home-screen">
-            <div className="home-artwork">
-              {currentTrack?.cover_art ? (
-                <img
-                  src={currentTrack.cover_art}
-                  alt={`Capa de ${currentTrack.album}`}
-                />
-              ) : (
-                <div className="home-artwork-placeholder">
-                  <span>FM LP</span>
-                </div>
-              )}
-            </div>
-
-            <div className="home-info">
-              <span className="home-label">NOW PLAYING</span>
-
-              <h1>{currentTrack?.title || "Escolha uma faixa"}</h1>
-
-              <p>
-                {currentTrack?.artist ||
-                  "Sua biblioteca, no seu ritmo."}
-              </p>
-
-              <div className="home-album">
-                {currentTrack?.album || "FM LP"}
-              </div>
-            </div>
-
-            <div className="home-bottom">
-              <div className="home-controls">
-                <button onClick={previousTrack}>⏮</button>
-
-                <button
-                  className="home-play-button"
-                  onClick={togglePlayback}
-                >
-                  {isPlaying ? "Ⅱ" : "▶"}
-                </button>
-
-                <button onClick={nextTrack}>⏭</button>
-              </div>
-            </div>
-
-            <div className="home-progress">
-              <span>{formatTime(currentTime)}</span>
-
-              <input
-                type="range"
-                min="0"
-                max={duration || 0}
-                step="0.1"
-                value={Math.min(currentTime, duration || 0)}
-                disabled={!currentTrack || !duration}
-                onChange={(event) => {
-                  const newTime = Number(event.target.value);
-
-                  if (audioRef.current) {
-                    audioRef.current.currentTime = newTime;
-                    setCurrentTime(newTime);
-                  }
-                }}
-              />
-
-              <span>{formatTime(duration)}</span>
-            </div>
-
-            <div className="home-volume">
-              <span>VOL.</span>
-
-              <input
-                type="range"
-                min="0"
-                max="1"
-                step="0.01"
-                value={volume}
-                onChange={(event) => {
-                  const newVolume = Number(event.target.value);
-                  setVolume(newVolume);
-
-                  if (audioRef.current) {
-                    audioRef.current.volume = newVolume;
-                  }
-                }}
-              />
-            </div>
-          </section>
-        )}
-
-        {/* PÁGINAS */}
-        <div className={`page-content page-${activePage.toLowerCase()}`}>
-          {/* ABAS DA BIBLIOTECA */}
-          {activePage === "Library" && !selectedAlbum && (
-            <div className="library-tabs">
-              {["All", "Albums", "Tracks", "Playlists"].map((view) => (
-                <button
-                  key={view}
-                  className={libraryView === view ? "selected" : ""}
-                  onClick={() => setLibraryView(view)}
-                >
-                  {view}
-                </button>
-              ))}
-            </div>
-          )}
-
-          {/* CABEÇALHO */}
-          {!selectedAlbum && (
-            <div className="page-heading">
-              <div>
-                <span className="eyebrow">SEU ACERVO PESSOAL</span>
-                <h1>{activePage}</h1>
-              </div>
-
-              <span className="track-count">
-                {tracks.length.toString().padStart(2, "0")} FAIXAS
-              </span>
-            </div>
-          )}
-
-
-{/* FILA DE REPRODUÇÃO */}
-{activePage === "Queue" && (
-  <section className="queue-section">
-    <div className="section-heading">
-      <h2>FILA DE REPRODUÇÃO</h2>
-      <span>{queueDisplayPaths.length} FAIXAS</span>
-    </div>
-
-    {queueDisplayPaths.length === 0 ? (
-      <p>Nenhuma música disponível na fila.</p>
-    ) : (
-      queueDisplayPaths.map((path, index) => {
-        const track = tracks.find(
-          (item) => item.path === path
-        );
-
-        if (!track) return null;
-
-        const isCurrent = currentTrack?.path === path;
-
-        return (
-          
-<div
-  key={`${path}-${index}`}
-  className="track-row"
-  role="button"
-  tabIndex={0}
-  onClick={() =>
-    selectTrackInContext(
-      track,
-      playbackQueueRef.current,
-      activePlaylistIdRef.current
-    )
-  }
-  onKeyDown={(event) => {
-    if (event.key === "Enter" || event.key === " ") {
-      event.preventDefault();
-      selectTrackInContext(
-        track,
-        playbackQueueRef.current,
-        activePlaylistIdRef.current
-      );
-    }
-  }}
-  style={{
-    background: isCurrent ? "#22231d" : "transparent",
-    cursor: "pointer"
-  }}
->
-
-            <span className="track-number">
-              {isCurrent ? "▶" : index + 1}
-            </span>
-
-            <div className="track-cover">
-              {track.cover_art ? (
-                <img
-                  src={track.cover_art}
-                  alt={track.title}
-                />
-              ) : (
-                "♪"
-              )}
-            </div>
-
-            <div className="track-info">
-              <strong>{track.title}</strong>
-              <span>{track.artist}</span>
-            </div>
-
-            <span className="track-album">
-              {track.album}
-            </span>
-
-            <span className="track-duration">
-              {formatTime(track.duration)}
-            </span>
+      <nav className="pocket" aria-label="Navegação principal">
+        {navigation([mainNav[1], mainNav[0], mainNav[4], mainNav[5]])}
+        <button
+          className={
+            "nav " +
+            (!["Player", "Biblioteca", "Estatísticas", "Diário"].includes(src)
+              ? "selected"
+              : "")
+          }
+          onClick={() => setMobileMore(true)}
+        >
+          <MoreHorizontal />
+          <span>Mais</span>
+        </button>
+      </nav>
+      {mobileMore && (
+        <Modal title="Mais" close={() => setMobileMore(false)}>
+          <div className="more-page">
+            {navigation([
+              ["Importar", FolderInput],
+              mainNav[2],
+              mainNav[3],
+              ["Favoritas", Heart],
+              ...settings,
+            ])}
           </div>
-        );
-      })
-    )}
-  </section>
-)}
-
-
-          {/* IMPORT */}
-          {activePage === "Import" && (
-            <section className="import-section">
-              <span className="eyebrow">ADICIONAR À SUA COLEÇÃO</span>
-              <h2>Importar música</h2>
-              <p>
-                Cole o endereço de um vídeo para extrair o áudio
-                e adicionar o arquivo à sua biblioteca.
-              </p>
-
-              <div className="import-form">
-                <input
-                  type="text"
-                  placeholder="Cole a URL aqui..."
-                  value={downloadUrl}
-                  onChange={(event) => setDownloadUrl(event.target.value)}
-                  disabled={isDownloading}
-                />
-
-                <button
-                  onClick={handleDownload}
-                  disabled={!downloadUrl.trim() || isDownloading}
-                >
-                  {isDownloading ? "BAIXANDO..." : "↓  BAIXAR ÁUDIO"}
-                </button>
-              </div>
-
-              {downloadMessage && (
-                <p className="import-message">{downloadMessage}</p>
-              )}
-            </section>
-          )}
-
-          {/* DETALHES DO ÁLBUM OU GRADE DA BIBLIOTECA */}
-          {activePage === "Library" &&
-            (selectedAlbum ? (
-              <section className="album-detail">
-                <button
-                  className="album-back"
-                  onClick={() => setSelectedAlbum(null)}
-                >
-                  ← VOLTAR À BIBLIOTECA
-                </button>
-
-                <div className="album-detail-content">
-                  <div className="album-detail-left">
-                    <div className="album-detail-cover">
-                      {selectedAlbum.cover_art ? (
-                        <img
-                          src={selectedAlbum.cover_art}
-                          alt={`Capa de ${selectedAlbum.title}`}
-                        />
-                      ) : (
-                        <span>FM LP</span>
-                      )}
-                    </div>
-
-                    <div className="album-detail-info">
-                      <h2>{selectedAlbum.title}</h2>
-                      <p>{selectedAlbum.artist}</p>
-                      <span>
-                        {selectedAlbum.tracks.length} FAIXAS
-                      </span>
-                    </div>
-
-                    <button
-                      className="album-play"
-                      
-                      
-                    onClick={() => {
-                        if (selectedAlbum.tracks.length === 0) return;
-                        selectTrackInContext(
-                          selectedAlbum.tracks[0],
-                          selectedAlbum.tracks.map((track) => track.path),
-                          null
-                        );
-                      }}
-                    >
-                      ▶ REPRODUZIR ÁLBUM
-                    </button>
-                  </div>
-
-                  <div className="album-detail-right">
-                    <div className="album-tracklist-header">
-                      <span>#</span>
-                      <span>FAIXA</span>
-                      <span>DURAÇÃO</span>
-                    </div>
-
-                    {selectedAlbum.tracks.map((track, index) => (
-                      <button
-                        className="album-track"
-                        key={track.path}
-                        
-                        
-                      onClick={() =>
-                          selectTrackInContext(
-                            track,
-                            selectedAlbum.tracks.map((item) => item.path),
-                            null
-                          )
-                        }
-                        onContextMenu={(event) => {
-                          event.preventDefault();
-
-                          setContextMenu({
-                            x: event.clientX,
-                            y: event.clientY,
-                            tracks: [track],
-                          });
-                        }}
-
-
-                      >
-                        <span>
-                          {String(index + 1).padStart(2, "0")}
-                        </span>
-
-                        <span className="album-track-title">
-                          {track.title}
-                        </span>
-
-                        <span>{formatTime(track.duration)}</span>
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              </section>
-          ) : libraryView === "Playlists" ? (
-        <section className="playlists-view">
-            {selectedPlaylist ? (
-              <div className="playlist-details">
-                <button
-                  className="back-button"
-                  onClick={() => setSelectedPlaylist(null)}
-                >
-                  ← VOLTAR ÀS PLAYLISTS
-                </button>
-
-                <div className="playlist-header">
-                  <span className="eyebrow">PLAYLIST</span>
-                  <h2>{selectedPlaylist.name}</h2>
-                  <p>
-                    {selectedPlaylist.trackPaths.length} faixas
-                  </p>
-                </div>
-                
-                {selectedPlaylist.trackPaths.length === 0 ? (
-                  <p>Esta playlist ainda não possui músicas.</p>
-                ) : (
-                  <div className="album-detail-right">
-                    <div className="album-tracklist-header">
-                      <span>#</span>
-                      <span>FAIXA</span>
-                      <span>DURAÇÃO</span>
-                    </div>
-
-                    {selectedPlaylist.trackPaths.map((path, index) => {
-                      const track = tracks.find((item) => item.path === path);
-
-                      if (!track) return null;
-
-                      return (
-                       
-                      
-                    <button
-                      className={`album-track ${
-                        dragOverTrackPath === path ? "drag-over" : ""
-                      }`}
-                      key={path}
-                      
-                        
-                      onClick={() =>
-                        selectTrackInContext(
-                          track,
-                          selectedPlaylist.trackPaths,
-                          selectedPlaylist.id
-                        )
-                      }
-                      onContextMenu={(event) => {
-                        event.preventDefault();
-
-                        setContextMenu({
-                          x: event.clientX,
-                          y: event.clientY,
-                          tracks: [track],
-                          sourcePlaylistId: selectedPlaylist.id,
-                        });
-                      }}
-                      draggable
-                      
-                      onDragStart={(event) => {
-                        draggedTrackPathRef.current = path;
-
-                        event.dataTransfer.setData("text/plain", path);
-                        event.dataTransfer.effectAllowed = "move";
-
-                      }}
-
-                      onDragOver={(event) => {
-                        event.preventDefault();
-                        event.dataTransfer.dropEffect = "move";
-                        setDragOverTrackPath(path);
-                      }}
-                      
-                      onDrop={(event) => {
-                        event.preventDefault();
-
-                        const draggedPath =
-                          event.dataTransfer.getData("text/plain") ||
-                          draggedTrackPathRef.current;
-
-
-                        if (draggedPath && draggedPath !== path) {
-                          reorderPlaylist(
-                            selectedPlaylist.id,
-                            draggedPath,
-                            path
-                          );
-                        }
-
-                        draggedTrackPathRef.current = null;
-                        setDragOverTrackPath(null);
-                      }}
-
-                      onDragEnd={() => {
-                        draggedTrackPathRef.current = null;
-                        setDragOverTrackPath(null);
-                      }}
-                    >
-
-
-                          <span>{String(index + 1).padStart(2, "0")}</span>
-
-                          <span className="album-track-title">
-                            {track.title} — {track.artist}
-                          </span>
-
-                          <span>{formatTime(track.duration)}</span>
-                        </button>
-                      );
-                    })}
-                  </div>
-                )}
-
-              </div>
-            ) : (
-              <>
-                <button
-                  className="create-playlist-button"
-                  onClick={createPlaylist}
-                >
-                  + NOVA PLAYLIST
-                </button>
-
-                {playlists.length === 0 ? (
-                  <p className="empty-playlists">
-                    Sua coleção de playlists começa aqui.
-                  </p>
-                ) : (
-                  <div className="library-grid">
-                    {playlists.map((playlist) => {
-                      const firstTrack = tracks.find(
-                        (track) => track.path === playlist.trackPaths[0]
-                      );
-
-                      return (
-                        <button
-                          className="library-card"
-                          key={playlist.id}
-                          onClick={() => setSelectedPlaylist(playlist)}
-                          onContextMenu={(event) => {
-                            event.preventDefault();
-
-                            setContextMenu({
-                              x: event.clientX,
-                              y: event.clientY,
-                              tracks: [],
-                              playlistId: playlist.id,
-                            });
-                          }}
-                        >
-                          <div className="library-card-cover">
-                            {firstTrack?.cover_art ? (
-                              <img
-                                src={firstTrack.cover_art}
-                                alt={playlist.name}
-                              />
-                            ) : (
-                              <span>FM LP</span>
-                            )}
-                          </div>
-
-                          <div className="library-card-info">
-                            <strong>{playlist.name}</strong>
-                            <span>{playlist.trackPaths.length} faixas</span>
-                            <small>PLAYLIST</small>
-                          </div>
-                        </button>
-                      );
-                    })}
-                  </div>
-                )}
-              </>
+        </Modal>
+      )}
+      <section className="main">
+        <header>
+          <div className="inline crumb">
+            <IconButton
+              name={compact ? "Expandir menu" : "Recolher menu"}
+              cls="collapse"
+              onClick={() => collapse(!compact)}
+            >
+              {compact ? <PanelLeftOpen /> : <PanelLeftClose />}
+            </IconButton>
+            <strong>{caption(src)}</strong>
+          </div>
+          <div className="inline tools">
+            <IconButton
+              name="Pesquisar na biblioteca"
+              onClick={searchOpen}
+              cls="top-search"
+            >
+              <Search />
+            </IconButton>
+            {hosted && <OfflineIndicator tracks={files} go={go} />}
+            {src === "Player" && current && (
+              <IconButton
+                cls="phone-options"
+                name="Mais opções da faixa"
+                onClick={(e) => actions.menu(current, e)}
+              >
+                <MoreHorizontal />
+              </IconButton>
             )}
-          </section>
+            <FullButton p={p} />
+          </div>
+        </header>
+        <section
+          className="scroll"
+          ref={area}
+          key={src + (p.full ? "-full" : "")}
+          onScroll={() => pop(null)}
+        >
+          {!ready ? (
+            <div className="empty">Carregando seu acervo…</div>
+          ) : src === "Player" ? (
+            <Now p={p} a={actions} label={label} empty={!files.length} />
           ) : (
-            <section className="library-grid">
-                {visibleLibraryItems.map((item) => (
-                  <button
-  className="library-card"
-  key={`${item.type}-${item.id}`}
-  onClick={() => {
-                    if (item.type === "album") {
-                      setSelectedAlbum({
-                        id: item.id,
-                        title: item.title,
-                        artist: item.artist,
-                        tracks: item.tracks,
-                        cover_art: item.cover_art,
-                      });
-                    } else {
-                      selectTrackInContext(item.track, null, null);
+            <div className="content">
+              {!(active && src === "Biblioteca") && (
+                <div className="head heading">
+                  <h1>{caption(title)}</h1>
+                  {src === "Biblioteca" && (
+                    <IconButton
+                      name="Busca, ordem e tags"
+                      active={filters || !!query || !!related}
+                      cls="filters"
+                      onClick={() => setFilters(!filters)}
+                    >
+                      <SlidersHorizontal />
+                    </IconButton>
+                  )}
+                  {src === "Estatísticas" && (
+                    <button
+                      className="sync-short"
+                      onClick={() => go("Dispositivos")}
+                    >
+                      <CloudUpload size={19} /> <span>Sincronizar</span>
+                    </button>
+                  )}
+                  {isQueue && (
+                    <button className="btn" onClick={p.shuffle}>
+                      <Shuffle />
+                      {q.shuffle ? "Ordem original" : "Embaralhar"}
+                    </button>
+                  )}
+                </div>
+              )}
+              {src === "Biblioteca" && !active && (
+                <>
+                  <div
+                    className={
+                      "tools-library" +
+                      (filters || query || related ? " open" : "")
                     }
-                  }}
-                  onContextMenu={(event) => {
-  event.preventDefault();
-
-  setContextMenu({
-    x: event.clientX,
-    y: event.clientY,
-    tracks: item.type === "album" ? item.tracks : [item.track],
-  });
-}}
->
-                    
-                    <div className="library-card-cover">
-                      {item.cover_art ? (
-                        <img
-                          src={item.cover_art}
-                          alt={`Capa de ${item.title}`}
-                        />
-                      ) : (
-                        <span>FM LP</span>
+                  >
+                    <div className="search-bar">
+                      <Search size={17} />
+                      <input
+                        id="search"
+                        placeholder="Faixas, artistas, álbuns, playlists e tags"
+                        value={query}
+                        onChange={(e) => {
+                          search(e.target.value);
+                          show(80);
+                        }}
+                      />
+                      {query && (
+                        <IconButton
+                          name="Limpar busca"
+                          onClick={() => search("")}
+                        >
+                          <X />
+                        </IconButton>
                       )}
                     </div>
-
-                    <div className="library-card-info">
-                      <strong>{item.title}</strong>
-                      <span>{item.artist}</span>
-                      <small>
-                        {item.type === "album" ? "ÁLBUM" : "FAIXA"}
-                      </small>
-                    </div>
-                  </button>
-                ))}
-              </section>
-            ))}
-
-          {/* SEÇÕES ANTIGAS */}
-          <section className="featured">
-            <div className="featured-cover">
-              <span>NO.</span>
-              <strong>001</strong>
-            </div>
-
-            <div className="featured-info">
-              <span className="eyebrow">OUVINDO AGORA</span>
-              <h2>
-                {currentTrack?.title ||
-                  "Nenhuma música selecionada"}
-              </h2>
-
-              <p>
-                {currentTrack
-                  ? `${currentTrack.artist} — ${currentTrack.album}`
-                  : "Sua próxima escuta começa aqui."}
-              </p>
-            </div>
-          </section>
-
-          <section className="track-section">
-            <div className="section-heading">
-              <h2>Suas faixas</h2>
-
-              <span>
-                {tracks.length === 0
-                  ? "00 — 00"
-                  : `01 — ${String(tracks.length).padStart(2, "0")}`}
-              </span>
-            </div>
-
-            {error && <p>Erro ao carregar músicas: {error}</p>}
-
-            {!error && tracks.length === 0 && (
-              <p>Nenhuma música encontrada na sua pasta Music.</p>
-            )}
-
-            <div className="track-list">
-              {tracks.map((track, index) => (
-                <div
-                  className="track-row"
-                  key={track.path}
-                  onClick={() => selectTrackInContext(track, null, null)}
-                >
-                  <span className="track-number">
-                    {String(index + 1).padStart(2, "0")}
-                  </span>
-
-                  <div className="track-cover">
-                    {track.cover_art ? (
-                      <img
-                        src={track.cover_art}
-                        alt={`Capa de ${track.album}`}
-                      />
-                    ) : (
-                      String(index + 1).padStart(2, "0")
+                    <select
+                      aria-label="Ordenar por"
+                      value={sort}
+                      onChange={(e) => order(e.target.value)}
+                    >
+                      <option>Título</option>
+                      <option>Artista</option>
+                    </select>
+                    {!!fields.length && (
+                      <select
+                        aria-label="Filtrar por tag"
+                        value={related}
+                        onChange={(e) => filter(e.target.value)}
+                      >
+                        <option value="">Todas as tags</option>
+                        {fields.map((x) => (
+                          <option key={x} value={x}>
+                            #{x}
+                          </option>
+                        ))}
+                      </select>
                     )}
                   </div>
-
-                  <div className="track-info">
-                    <strong>{track.title}</strong>
-                    <span>{track.artist}</span>
+                  <div className="head wrap library-tabs">
+                    <div className="tabs">
+                      {[
+                        "Tudo",
+                        "Álbuns",
+                        "Faixas",
+                        "Playlists",
+                        "Favoritas",
+                      ].map((t) => (
+                        <button
+                          className={tab === t ? "sel" : ""}
+                          key={t}
+                          onClick={() => {
+                            tabSet(t);
+                            show(80);
+                          }}
+                        >
+                          {t}
+                        </button>
+                      ))}
+                    </div>
+                    {tab === "Playlists" ? (
+                      <button className="link" onClick={() => modal("new")}>
+                        <Plus size={16} />
+                        Nova playlist
+                      </button>
+                    ) : (
+                      <button className="link" onClick={() => go("Importar")}>
+                        <Plus size={16} />
+                        Importar
+                      </button>
+                    )}
                   </div>
-
-                  <span className="track-album">{track.album}</span>
-
-                  <span className="track-duration">
-                    {formatTime(track.duration)}
-                  </span>
-                </div>
-              ))}
+                  {tab !== "Playlists" && (
+                    <button
+                      className="mix"
+                      onClick={() => p.choose(all, "all", undefined, true)}
+                    >
+                      <Shuffle size={25} />
+                      <span>
+                        <b>Misturar tudo</b>
+                        <small>
+                          {count(all.length)}
+                          {!files.length && " · demonstração"}
+                        </small>
+                      </span>
+                      <i aria-hidden="true">
+                        {[11, 20, 28, 16, 34, 24, 40].map((n) => (
+                          <u key={n} style={{ height: n }} />
+                        ))}
+                      </i>
+                    </button>
+                  )}
+                  {(!!related || !!query) && !!matches.length && (
+                    <button
+                      className="btn"
+                      onClick={() => p.choose(matches, "custom")}
+                    >
+                      <Play />
+                      Ouvir resultados · {matches.length}
+                    </button>
+                  )}
+                  {!!pool.groups.length && (
+                    <div className="grid">
+                      {pool.groups.slice(0, limit).map(card)}
+                    </div>
+                  )}
+                  {pool.paths
+                    .slice(0, limit)
+                    .map((path, i, items) => row(path, i, items))}
+                  {more(Math.max(pool.groups.length, pool.paths.length))}
+                  {!pool.groups.length && !pool.paths.length && (
+                    <div className="empty">
+                      {tab === "Playlists" && !query
+                        ? "Crie uma playlist pelo botão acima."
+                        : tab === "Favoritas"
+                          ? "Marque o coração em uma faixa para salvá-la aqui."
+                          : "Nada encontrado com esses filtros."}
+                    </div>
+                  )}
+                </>
+              )}
+              {(isQueue || (src === "Biblioteca" && active)) && (
+                <>
+                  {isQueue ? (
+                    <div className="head wrap">
+                      <p>
+                        {label} · {count(visiblePaths.length)}
+                      </p>
+                      <button
+                        className="link"
+                        onClick={() =>
+                          modal("new", {
+                            id: "queue",
+                            kind: "Playlist",
+                            title: "Fila",
+                            detail: "",
+                            paths: q.order,
+                          })
+                        }
+                      >
+                        Salvar como playlist
+                      </button>
+                    </div>
+                  ) : (
+                    active && (
+                      <>
+                        <button
+                          className="link"
+                          onClick={() => {
+                            open("");
+                            if (active.kind === "Playlist") tabSet("Playlists");
+                          }}
+                        >
+                          <ChevronLeft size={16} />
+                          Biblioteca
+                        </button>
+                        <div className="record">
+                          <Cover track={active.cover} />
+                          <div>
+                            <span className="mono accent">{active.kind}</span>
+                            <h1>{active.title}</h1>
+                            <p>
+                              {active.detail}
+                              {active.detail !== count(active.paths.length) &&
+                                " · " + count(active.paths.length)}{" "}
+                              ·{" "}
+                              {elapsed(
+                                active.paths.reduce(
+                                  (s, x) => s + (map.get(x)?.duration || 0),
+                                  0,
+                                ),
+                              )}
+                            </p>
+                            <div className="inline wrap">
+                              {(tags[active.id] || []).map(chip)}
+                            </div>
+                            <div className="inline wrap">
+                              <button
+                                className="btn primary"
+                                disabled={!active.paths.some((x) => map.has(x))}
+                                onClick={() =>
+                                  p.choose(
+                                    active.paths,
+                                    active.id,
+                                    undefined,
+                                    false,
+                                  )
+                                }
+                              >
+                                <Play fill="currentColor" />
+                                Reproduzir
+                              </button>
+                              <IconButton
+                                name="Embaralhar seleção"
+                                onClick={() =>
+                                  p.choose(
+                                    active.paths,
+                                    active.id,
+                                    undefined,
+                                    true,
+                                  )
+                                }
+                              >
+                                <Shuffle />
+                              </IconButton>
+                              <IconButton
+                                name="Editar tags"
+                                onClick={() => modal("tags", active)}
+                              >
+                                <Tag />
+                              </IconButton>
+                              <IconButton
+                                name="Mais opções"
+                                onClick={(e) => showMenu(active, e)}
+                              >
+                                <MoreHorizontal />
+                              </IconButton>
+                            </div>
+                          </div>
+                        </div>
+                      </>
+                    )
+                  )}
+                  {visiblePaths
+                    .slice(0, limit)
+                    .map((path, i) => row(path, i, visiblePaths))}
+                  {more(visiblePaths.length)}
+                  {!visiblePaths.length && (
+                    <div className="empty">
+                      {isQueue
+                        ? "Sua fila está vazia."
+                        : "Adicione faixas ou álbuns pelo menu de três pontos."}
+                      <button className="btn" onClick={() => go("Biblioteca")}>
+                        Ver biblioteca
+                      </button>
+                    </div>
+                  )}
+                </>
+              )}
+              {src === "Revisitar" && (
+                <Revisit p={p} tracks={tracks} favorites={fav} />
+              )}
+              {src === "Diário" && <Diary p={p} notes={notes} set={setNotes} />}
+              {src === "Estatísticas" && (
+                <Stats
+                  stopSync={() => sync.enable(false)}
+                  p={p}
+                  tags={tags}
+                  lists={lists}
+                />
+              )}
+              {src === "Personalizar" && (
+                <Customize look={look} set={setLook} />
+              )}
+              {src === "Importar" && (
+                <ImportPage
+                  run={run}
+                  busy={busy}
+                  progress={wait}
+                  refresh={refresh}
+                  notify={notify}
+                />
+              )}
+              {src === "Dispositivos" && (
+                <>
+                  <SyncBox sync={sync} p={p} notify={notify} />
+                  <Devices
+                    p={p}
+                    tracks={tracks}
+                    busy={busy}
+                    run={run}
+                    backup={backup}
+                    restore={restore}
+                  />
+                </>
+              )}
             </div>
-          </section>
-        </div>
+          )}
+        </section>
       </section>
-
-      {contextMenu && (
+      {src !== "Player" && <Mini p={p} a={actions} />}
+      {menu && mi && (
         <div
-          className="context-menu-backdrop"
-          onClick={() => setContextMenu(null)}
+          className="veil"
+          onClick={() => pop(null)}
+          onContextMenu={(e) => {
+            e.preventDefault();
+            pop(null);
+          }}
         >
           <div
-            className="context-menu"
-            style={{ left: contextMenu.x, top: contextMenu.y }}
-            onClick={(event) => event.stopPropagation()}
-            onContextMenu={(event) => event.preventDefault()}
+            className="menu"
+            role="dialog"
+            aria-label="Opções"
+            style={{ left: menu.x, top: menu.y }}
+            onClick={(e) => e.stopPropagation()}
           >
-            {contextMenu.playlistId ? (
+            <div className="meta">
+              <b>{mi.title}</b>
+              <small>{mi.detail}</small>
+            </div>
+            {mi.kind === "Faixa" && (
               <>
-                <span>PLAYLIST</span>
-                <button onClick={() => deletePlaylist(contextMenu.playlistId!)}>
-                  EXCLUIR PLAYLIST
-                </button>
-              </>
-            ) : (
-              <>
-                {contextMenu.sourcePlaylistId && (
-                  <button
-                    onClick={() => {
-                      const track = contextMenu.tracks[0];
-                      if (track && contextMenu.sourcePlaylistId) {
-                        removeTrackFromPlaylist(contextMenu.sourcePlaylistId, track.path);
-                      }
-                      setContextMenu(null);
-                    }}
-                  >
-                    REMOVER DESTA PLAYLIST
-                  </button>
-                )}
-
-                {contextMenu.sourcePlaylistId && (
-                  <hr className="context-menu-divider" />
-                )}
-                <span>ADICIONAR À PLAYLIST</span>
-
-                {playlists.map((playlist) => (
-                  <button
-                    key={playlist.id}
-                    onClick={() => addTrackToPlaylist(playlist.id, contextMenu.tracks)}
-                  >
-                    {playlist.name}
-                  </button>
-                ))}
                 <button
                   onClick={() => {
-                    const name = window.prompt("Nome da playlist:");
-                    if (!name?.trim()) return;
-                    const newPlaylist: Playlist = {
-                      id: crypto.randomUUID(),
-                      name: name.trim(),
-                      description: "",
-                      trackPaths: [...new Set(contextMenu.tracks.map((track) => track.path))],
-                      createdAt: new Date().toISOString(),
-                    };
-                    setPlaylists((current) => [...current, newPlaylist]);
-                    setContextMenu(null);
+                    p.enqueue(mi.id, true);
+                    pop(null);
                   }}
                 >
-                  + NOVA PLAYLIST
+                  <ListStart />
+                  Tocar a seguir
+                </button>
+                <button
+                  onClick={() => {
+                    p.enqueue(mi.id, false);
+                    pop(null);
+                  }}
+                >
+                  <ListEnd />
+                  Fim da fila
                 </button>
               </>
             )}
+            {!!mi.paths.length && (
+              <button onClick={() => modal("add", mi)}>
+                <ListMusic />
+                Adicionar à playlist
+              </button>
+            )}
+            <button onClick={() => modal("tags", mi)}>
+              <Tag />
+              Editar tags
+            </button>
+            {mi.kind === "Playlist" && (
+              <button onClick={() => modal("edit", mi)}>
+                <Pencil />
+                Editar playlist
+              </button>
+            )}
+            {desktop &&
+              mi.paths.some((x) => map.has(x) && !map.get(x)?.demo) && (
+                <button onClick={() => exportFiles(mi)}>
+                  <CloudUpload />
+                  Copiar para pasta ou Drive
+                </button>
+              )}
+            {menu.source && (
+              <button
+                className="danger"
+                onClick={() => remove(menu.source!, mi.id)}
+              >
+                <X />
+                {menu.source === "queue"
+                  ? "Remover da fila"
+                  : "Remover desta playlist"}
+              </button>
+            )}
+            {mi.kind === "Playlist" && (
+              <button className="danger" onClick={() => modal("del", mi)}>
+                <Trash2 />
+                Excluir playlist
+              </button>
+            )}
+            {!desktop &&
+              !menu.source &&
+              mi.kind === "Faixa" &&
+              !mi.cover?.demo && (
+                <button className="danger" onClick={() => modal("drop", mi)}>
+                  <Trash2 />
+                  Remover cópia offline
+                </button>
+              )}
           </div>
         </div>
       )}
-
-      {/* MINI PLAYER */}
-      {activePage !== "Home" && (
-        <footer className="player-bar">
-          <div className="now-playing">
-            <div className="mini-cover">
-              {currentTrack?.cover_art ? (
-                <img
-                  src={currentTrack.cover_art}
-                  alt={`Capa de ${currentTrack.album}`}
-                />
+      {dialog && (
+        <Modal
+          close={() => showDialog(null)}
+          title={
+            {
+              new: "Nova playlist",
+              tags: "Editar tags",
+              del: "Excluir playlist?",
+              drop: "Remover cópia offline?",
+              edit: "Editar playlist",
+              restore: "Restaurar dados?",
+              add: "Adicionar à playlist",
+            }[dialog.name]
+          }
+        >
+          {dialog.name === "add" ? (
+            <>
+              <p>
+                {dialog.item?.title} · {count(dialog.item?.paths.length || 0)}
+              </p>
+              <div className="pick-list">
+                {playlists
+                  .filter((l) => l.id !== dialog.item?.id)
+                  .map((l) => (
+                    <button
+                      key={l.id}
+                      onClick={() => {
+                        const add = dialog.item!.paths.filter(
+                          (x) => !l.paths.includes(x),
+                        );
+                        update(l.id, (paths) => unique([...paths, ...add]));
+                        showDialog(null);
+                        notify(
+                          add.length
+                            ? "Adicionado a " + l.title
+                            : "Já está nesta playlist.",
+                        );
+                      }}
+                    >
+                      <ListMusic />
+                      {l.title}
+                    </button>
+                  ))}
+              </div>
+              <button
+                className="btn primary"
+                onClick={() => modal("new", dialog.item)}
+              >
+                <Plus />
+                Nova playlist
+              </button>
+            </>
+          ) : (
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                submit();
+              }}
+            >
+              {dialog.name === "del" ? (
+                <p>
+                  A playlist “{dialog.item?.title}” será excluída. Todas as
+                  músicas ficam na biblioteca.
+                </p>
+              ) : dialog.name === "drop" ? (
+                <p>
+                  A cópia de “{dialog.item?.title}” será removida deste
+                  navegador. As referências nas playlists serão mantidas.
+                </p>
+              ) : dialog.name === "restore" ? (
+                <p>
+                  Os dados do backup substituirão a organização e o histórico
+                  locais. Se o arquivo contiver apenas playlists antigas, elas
+                  serão mescladas por ID. Os áudios permanecem intactos.
+                </p>
+              ) : dialog.name === "tags" ? (
+                <>
+                  <p>{dialog.item?.title}</p>
+                  <label>
+                    Separe as tags por vírgulas
+                    <input
+                      className="field"
+                      autoFocus
+                      maxLength={300}
+                      placeholder="madrugada, ambient, viagem"
+                      value={draft}
+                      onChange={(e) => write(e.target.value)}
+                    />
+                  </label>
+                  <div className="inline wrap">
+                    {fields.map((x) => (
+                      <button
+                        type="button"
+                        className="tag"
+                        key={x}
+                        onClick={() =>
+                          write(
+                            unique([
+                              ...draft
+                                .split(",")
+                                .map((y) => y.trim())
+                                .filter(Boolean),
+                              x,
+                            ]).join(", "),
+                          )
+                        }
+                      >
+                        #{x}
+                      </button>
+                    ))}
+                  </div>
+                </>
               ) : (
-                "—"
+                <>
+                  <label>
+                    Nome
+                    <input
+                      className="field"
+                      autoFocus
+                      required
+                      maxLength={100}
+                      value={draft}
+                      onChange={(e) => write(e.target.value)}
+                    />
+                  </label>
+                  <label>
+                    Descrição opcional
+                    <textarea
+                      value={desc}
+                      rows={3}
+                      maxLength={240}
+                      onChange={(e) => describe(e.target.value)}
+                    />
+                  </label>
+                </>
               )}
-            </div>
-
-            <div>
-              <strong>
-                {currentTrack?.title || "Nenhuma faixa"}
-              </strong>
-              <span>
-                {currentTrack?.artist || "Selecione uma música"}
-              </span>
-            </div>
-          </div>
-
-          <div className="playback">
-            <div className="playback-buttons">
-              
-           
-          <button
-            type="button"
-            className={shuffleEnabled ? "shuffle-button active" : "shuffle-button"}
-            onClick={toggleShuffle}
-            aria-label={shuffleEnabled ? "Desativar aleatório" : "Ativar aleatório"}
-            aria-pressed={shuffleEnabled}
-            title="Reprodução aleatória"
-          >
- 
-          <svg
-            width="18"
-            height="18"
-            viewBox="0 0 24 24"
-            fill="none" 
-            stroke={shuffleEnabled ? "#c6e28a" : "#777772"}
-            strokeWidth="2"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            aria-hidden="true"
-          >
-            <path d="m18 14 4 4-4 4" />
-            <path d="m18 2 4 4-4 4" />
-            <path d="M2 18h2.5a6 6 0 0 0 5-2.6l5-6.8A6 6 0 0 1 19.5 6H22" />
-            <path d="M2 6h2.5a6 6 0 0 1 5 2.6l5 6.8A6 6 0 0 0 19.5 18H22" />
-          </svg>
-          <span>{shuffleEnabled ? "ON" : "OFF"}</span>
-          </button>
-
-              <button
-                onClick={previousTrack}
-                aria-label="Faixa anterior"
-              >
-                |◀
-              </button>
-
-              <button
-                className="play-button"
-                onClick={togglePlayback}
-                aria-label={isPlaying ? "Pausar" : "Reproduzir"}
-              >
-                {isPlaying ? "Ⅱ" : "▶"}
-              </button>
-
-              <button
-                onClick={nextTrack}
-                aria-label="Próxima faixa"
-              >
-                ▶|
-              </button>
-
-              
-              <button
-                type="button"
-                onClick={toggleRepeat}
-                aria-label={
-                  repeatMode === "off"
-                    ? "Repetição desativada"
-                    : repeatMode === "all"
-                      ? "Repetir fila"
-                      : "Repetir faixa"
-                }
-                aria-pressed={repeatMode !== "off"}
-                title="Modo de repetição"
-                style={{
-                  color: repeatMode === "off" ? "#777772" : "#c6e28a"
-                }}
-              >
-                {repeatMode === "one" ? "↻₁" : "↻"}
-              </button>
-
-
-            </div>
-
-            <div className="progress">
-              <span>{formatTime(currentTime)}</span>
-
-              <input
-                className="progress-slider"
-                style={{
-                  background: `linear-gradient(to right,
-                    #c6e28a 0%,
-                    #c6e28a ${duration ? (currentTime / duration) * 100 : 0}%,
-                    #41413b ${duration ? (currentTime / duration) * 100 : 0}%,
-                    #41413b 100%
-                  ) center / 100% 5px no-repeat`
-                }}
-                type="range"
-                min="0"
-                max={duration || 0}
-                step="0.1"
-                value={Math.min(currentTime, duration || 0)}
-                disabled={!currentTrack || !duration}
-                onChange={(event) => {
-                  const newTime = Number(event.target.value);
-
-                  if (audioRef.current) {
-                    audioRef.current.currentTime = newTime;
-                    setCurrentTime(newTime);
+              <div className="end">
+                <button
+                  className="btn"
+                  type="button"
+                  onClick={() => showDialog(null)}
+                >
+                  Cancelar
+                </button>
+                <button
+                  className={
+                    "btn " +
+                    (["del", "drop"].includes(dialog.name)
+                      ? "danger"
+                      : "primary")
                   }
-                }}
-              />
-
-              <span>{formatTime(duration)}</span>
-            </div>
-
-            <div className="player-extra">
-              <span>VOL.</span>
-
-              <input
-                className="volume-slider"
-                type="range"
-                min="0"
-                max="1"
-                step="0.01"
-                value={volume}
-                onChange={(event) => {
-                  const newVolume = Number(event.target.value);
-                  setVolume(newVolume);
-
-                  if (audioRef.current) {
-                    audioRef.current.volume = newVolume;
+                  disabled={
+                    ["new", "edit"].includes(dialog.name) && !draft.trim()
                   }
-                }}
-              />
-            </div>
-          </div>
-        </footer>
+                >
+                  {
+                    {
+                      new: "Criar playlist",
+                      edit: "Salvar",
+                      tags: "Salvar tags",
+                      del: "Excluir playlist",
+                      drop: "Remover cópia",
+                      restore: "Restaurar",
+                    }[dialog.name]
+                  }
+                </button>
+              </div>
+            </form>
+          )}
+        </Modal>
+      )}
+      {(busy || toast) && (
+        <div className="toast" role="status">
+          {busy ? <Radio /> : <Check />}
+          <span>{busy || toast}</span>
+          {!busy && (
+            <IconButton name="Fechar aviso" onClick={() => message("")}>
+              <X />
+            </IconButton>
+          )}
+        </div>
       )}
     </main>
   );
 }
-
-export default App;
-
