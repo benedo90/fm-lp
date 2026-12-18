@@ -28,6 +28,8 @@ export type Entry = {
   artist: string;
 };
 export type Listen = {
+  duration?: number;
+  albumArtist?: string;
   id?: string;
   device?: string;
   time: number;

@@ -415,6 +415,7 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
         .manage(hub::Hub::default())
+        .manage(escutas::Folders::default())
         .setup(|app| {
             create_music_directories(app)?;
             Ok(())
@@ -426,7 +427,12 @@ pub fn run() {
             export_music,
             open_music,
             save_backup,
-            escutas::trocar_escutas,
+            save_collage,
+            escutas::pick_folder,
+            escutas::folder_status,
+            escutas::disconnect_folder,
+            escutas::read_folder,
+            escutas::write_folder,
             hub::start_hub,
             hub::stop_hub,
             hub::sync_hub,
@@ -583,6 +589,37 @@ async fn export_music(
             .filter(|f| f.canonicalize().is_ok_and(|p| p.starts_with(&dir)))
             .collect();
         Ok(Some(transfer(files, &out)))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+#[tauri::command]
+async fn save_collage(data: String) -> Result<bool, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        if data.len() > 48 * 1024 * 1024 {
+            return Err("Imagem grande demais.".to_string());
+        }
+        let bytes = general_purpose::STANDARD
+            .decode(data)
+            .map_err(|_| "PNG inválido.".to_string())?;
+        if !bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
+            return Err("Imagem inválida.".to_string());
+        }
+        let Some(path) = rfd::FileDialog::new()
+            .set_file_name("FM-LP.png")
+            .add_filter("PNG", &["png"])
+            .save_file()
+        else {
+            return Ok(false);
+        };
+        if path
+            .extension()
+            .is_none_or(|x| !x.eq_ignore_ascii_case("png"))
+        {
+            return Err("Use um arquivo .png".into());
+        }
+        fs::write(path, bytes).map_err(|e| e.to_string())?;
+        Ok(true)
     })
     .await
     .map_err(|e| e.to_string())?

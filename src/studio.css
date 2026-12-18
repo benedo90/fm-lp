@@ -873,7 +873,7 @@ details[open] summary {
     color: var(--fg);
   }
   .app.home .crumb:before {
-    content: "TOCANDO AGORA";
+    content: none;
     font-size: clamp(11px, 3.3vw, 14px);
     letter-spacing: 0.13em;
     font-weight: 600;
@@ -1145,4 +1145,58 @@ details[open] summary {
   .home .tools .top-search {
     display: none;
   }
+}
+
+.app .info .queue-open {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 18px 0 0 auto;
+  color: var(--plmuted);
+  padding: 9px 0;
+  font-size: 14px;
+}
+.app .info .queue-open:hover {
+  color: var(--placcent);
+}
+.app .source-bar .context:disabled {
+  opacity: 1;
+  cursor: default;
+}
+@media (max-width: 735px) {
+  .app .info .queue-open {
+    margin: 5px auto 0;
+  }
+}
+.sync-box h3 {
+  font-size: 18px;
+  margin: 20px 0 6px;
+  letter-spacing: -0.035em;
+}
+.sync-local {
+  padding: 1px 0 16px;
+  border-block: 1px solid var(--line);
+}
+.sync-box .folder-name {
+  font:
+    13px "DM Mono",
+    monospace;
+  overflow-wrap: anywhere;
+  color: var(--fg);
+  background: var(--surface);
+  padding: 10px 14px;
+  border-radius: 9px;
+}
+.sync-local .auto {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+.sync-local small {
+  color: var(--muted);
+  display: block;
+  margin-top: 10px;
+}
+.sync-local p[role="status"] {
+  margin: 10px 0 0;
 }

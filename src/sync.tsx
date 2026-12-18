@@ -1,205 +1,136 @@
 import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { Cloud, Download, Upload, RefreshCw } from "lucide-react";
+import {
+  FolderSync,
+  Download,
+  Upload,
+  RefreshCw,
+  Share,
+  FolderOpen,
+} from "lucide-react";
 import type { Player } from "./usePlayer";
-import { desktop, hosted, read, save } from "./storage";
+import { desktop, read, save } from "./storage";
 import { combine, decode } from "./listens";
-import type { Snapshot } from "./listens";
-import { Modal } from "./ui";
+import type { Stamp } from "./listens";
 
-const bridge =
-  hosted && location.hash.match(/^#escutas=(\d{4,5})\.([a-zA-Z0-9_-]{43})$/);
-if (bridge) history.replaceState(null, "", location.pathname);
+type Folder = [string, string];
+const maxBytes = 16 * 1024 * 1024;
+const lastLabel = (n: number) =>
+  new Date(n).toLocaleString("pt-BR", {
+    dateStyle: "short",
+    timeStyle: "short",
+  });
 
-async function request(url: string, init: RequestInit, timeout = 25000) {
-  const abort = new AbortController();
-  const timer = setTimeout(() => abort.abort(), timeout);
-  try {
-    const r = await fetch(url, {
-      ...init,
-      signal: abort.signal,
-      redirect: "error",
-      cache: "no-store",
-    });
-    if (
-      !r.ok ||
-      (r.status !== 204 &&
-        !r.headers.get("content-type")?.includes("application/json"))
-    )
-      throw Error("Falha na conexão. Confira sua sessão e tente novamente.");
-    return r.status === 204 ? null : await r.json();
-  } finally {
-    clearTimeout(timer);
-  }
-}
-async function send(data: Snapshot) {
-  return decode(
-    await request("/api/escutas", {
-      method: "POST",
-      credentials: "same-origin",
-      headers: { "Content-Type": "application/json", "X-FM-LP": "escutas" },
-      body: JSON.stringify(data),
-    }),
-  );
-}
-
-function formatLast(n: number) {
-  return n
-    ? "Última sincronização em " +
-        new Date(n).toLocaleString("pt-BR", {
-          dateStyle: "short",
-          timeStyle: "short",
-        })
-    : "Ainda não sincronizado.";
-}
 export function useSync(p: Player, ready: boolean) {
+  const [folder, update] = useState<Folder | null>(null);
   const [auto, change] = useState(
-    () => hosted && read<boolean>("sync-auto", false),
+    () => desktop && read<boolean>("folder-auto", false),
   );
-  const [dialog, show] = useState(!!bridge);
+  const [last, setLast] = useState(() => read<number>("folder-at", 0));
   const [working, busy] = useState(false),
-    [message, text] = useState(""),
-    [last, setLast] = useState(() => read<number>("sync-at", 0));
-  const ref = useRef(p);
-  ref.current = p;
-  const lock = useRef(false);
-  const generation = useRef(0);
-  const lastStart = useRef(0);
-  const active = useRef(false);
-  function enable(value: boolean) {
-    change(value);
-    save("sync-auto", value);
-    if (!value) generation.current++;
-    if (!value) text("Sincronização automática desligada neste aparelho.");
+    [message, text] = useState("");
+  const generation = useRef(0),
+    locked = useRef(false),
+    player = useRef(p);
+  player.current = p;
+  useEffect(() => {
+    if (!desktop) return;
+    let live = true;
+    invoke<Folder | null>("folder_status")
+      .then((f) => {
+        if (live) update(f);
+      })
+      .catch(() => {
+        if (live) text("Escolha sua pasta novamente.");
+      });
+    return () => {
+      live = false;
+    };
+  }, []);
+  function enable(v: boolean) {
+    generation.current++;
+    change(v);
+    save("folder-auto", v);
   }
-  async function run(pc = false) {
-    if (lock.current || !ready) return;
-    const startGeneration = generation.current;
-    lock.current = true;
+  async function select(disconnect = false) {
+    if (locked.current) return;
+    locked.current = true;
     busy(true);
-    lastStart.current = Date.now();
-    text(
-      desktop
-        ? "Confirme a troca no navegador deste PC. Mantenha o FM LP aberto."
-        : "Sincronizando escutas…",
-    );
     try {
-      let events;
-      if (desktop) {
-        const data = await invoke<string>("trocar_escutas", {
-          pacote: JSON.stringify(ref.current.exportLog()),
-        });
-        events = decode(JSON.parse(data));
-      } else if (pc && bridge) {
-        const port = Number(bridge[1]);
-        if (port < 1024 || port > 65535) throw Error("Conexão inválida.");
-        const url = "http://127.0.0.1:" + port + "/fm-lp/escutas";
-        const options = {
-          headers: { "X-FM-Key": bridge[2] },
-          credentials: "omit" as const,
-        };
-        const other = decode(await request(url, options));
-        events = await send({
-          fmStats: 1,
-          events: combine(other, ref.current.exportLog().events),
-        });
-        await request(url, {
-          ...options,
-          method: "POST",
-          body: JSON.stringify({ fmStats: 1, events }),
-        });
-      } else if (hosted) {
-        events = await send(ref.current.exportLog());
-      } else return;
-      if (generation.current !== startGeneration) return;
-      const n = ref.current.mergeLog(events),
-        now = Date.now();
-      setLast(now);
-      save("sync-at", now);
+      const f = disconnect
+        ? await invoke("disconnect_folder").then(() => null)
+        : await invoke<Folder | null>("pick_folder");
+      if (!f && !disconnect) return;
+      enable(false);
+      update(f);
+      setLast(0);
+      save("folder-at", 0);
       text(
-        (pc
-          ? "Dados enviados ao PC. Confira o app. "
-          : "Escutas sincronizadas. ") +
-          (n > 0
-            ? "Novos registros neste aparelho · " + n
-            : "Tudo atualizado."),
+        f
+          ? "Confira a pasta e clique em Sincronizar agora."
+          : "Pasta desconectada. Os arquivos continuam no local escolhido.",
       );
-      if (pc) active.current = true;
     } catch (e) {
-      text(
-        desktop
-          ? String(e)
-          : pc
-            ? "Não consegui concluir a conexão. Confirme a permissão de rede local no navegador do PC ou use o arquivo de escutas."
-            : navigator.onLine
-              ? "Não foi possível sincronizar. Verifique sua sessão no site e o espaço disponível."
-              : "Sem internet. As escutas continuam salvas aqui.",
-      );
+      text(String(e));
     } finally {
       busy(false);
-      lock.current = false;
+      locked.current = false;
     }
   }
-  const syncNow = useRef(run);
-  syncNow.current = run;
+  async function run() {
+    if (!folder || !ready || locked.current) return;
+    const [id] = folder,
+      started = generation.current;
+    locked.current = true;
+    busy(true);
+    try {
+      const packets = await invoke<string[]>("read_folder", { id });
+      if (started !== generation.current) return;
+      let rows: Stamp[] = [];
+      for (const raw of packets) rows = combine(rows, decode(JSON.parse(raw)));
+      const before = player.current.exportLog();
+      if (rows.length) player.current.mergeLog(rows);
+      const data = JSON.stringify(
+        rows.length ? player.current.exportLog() : before,
+      );
+      if (started !== generation.current) return;
+      await invoke("write_folder", { id, data });
+      if (started === generation.current) {
+        const now = Date.now();
+        setLast(now);
+        save("folder-at", now);
+        text(
+          "Pasta atualizada. Se estiver no Drive, aguarde o envio pelo aplicativo do Google.",
+        );
+      }
+    } catch (e) {
+      if (started === generation.current)
+        text("Não foi possível atualizar a pasta. " + String(e).slice(0, 200));
+    } finally {
+      locked.current = false;
+      busy(false);
+    }
+  }
+  const current = useRef(run);
+  current.current = run;
   useEffect(() => {
-    if (!auto || !ready || dialog) return;
-    const pull = () => {
-      if (
-        document.visibilityState === "visible" &&
-        navigator.onLine &&
-        Date.now() - lastStart.current > 4000
-      )
-        void syncNow.current();
-    };
-    const start = window.setTimeout(pull, 350);
-    const timer = window.setInterval(pull, 90000);
-    window.addEventListener("online", pull);
-    document.addEventListener("visibilitychange", pull);
+    if (!ready || !folder || !auto) return;
+    const trigger = () => void current.current();
+    const start = window.setTimeout(trigger, 350);
+    const timer = window.setInterval(trigger, 90000);
+    window.addEventListener("online", trigger);
     return () => {
-      clearInterval(timer);
       clearTimeout(start);
-      window.removeEventListener("online", pull);
-      document.removeEventListener("visibilitychange", pull);
+      clearInterval(timer);
+      window.removeEventListener("online", trigger);
     };
-  }, [auto, ready, dialog]);
-  const first = p.log[0]?.id || p.log[0]?.time;
+  }, [ready, folder, auto]);
   useEffect(() => {
-    if (!auto || !ready || dialog || !first) return;
-    const t = window.setTimeout(
-      () => {
-        if (navigator.onLine && document.visibilityState === "visible")
-          void syncNow.current();
-      },
-      p.playing ? 8000 : 800,
-    );
-    return () => clearTimeout(t);
-  }, [p.playing, first, auto, ready, dialog]);
-  const prompt = dialog ? (
-    <Modal title="Sincronizar com o Windows?" close={() => show(false)}>
-      <p>
-        Continue apenas se você iniciou a troca no FM LP deste PC. O navegador
-        vai combinar as escutas do aplicativo, deste navegador e da sua conta.
-        Autorize o acesso à rede local se o navegador solicitar.
-      </p>
-      {message && <p role="status">{message}</p>}
-      <div className="inline wrap">
-        {!active.current && (
-          <button
-            className="btn primary"
-            disabled={working || !ready}
-            onClick={() => run(true)}
-          >
-            Confirmar troca
-          </button>
-        )}
-        <button className="btn" onClick={() => show(false)}>
-          {active.current ? "Concluir" : "Fechar"}
-        </button>
-      </div>
-    </Modal>
-  ) : null;
-  return { auto, enable, working, run, message, last, prompt };
+    if (!ready || !folder || !auto || p.playing) return;
+    const timer = window.setTimeout(() => void current.current(), 1600);
+    return () => clearTimeout(timer);
+  }, [ready, folder, auto, p.playing, p.log[0]?.id]);
+  return { folder, select, auto, enable, working, message, last, run };
 }
 
 export function SyncBox({
@@ -209,7 +140,7 @@ export function SyncBox({
 }: {
   sync: ReturnType<typeof useSync>;
   p: Player;
-  notify: (s: string) => void;
+  notify: (msg: string) => void;
 }) {
   const input = useRef<HTMLInputElement>(null);
   const [name, setName] = useState(() =>
@@ -224,7 +155,15 @@ export function SyncBox({
             : "Navegador",
     ),
   );
-  async function exportFile() {
+  const [lastImport, setLastImport] = useState(() =>
+    read<number>("import-at", 0),
+  );
+  const [loading, load] = useState(false);
+  const canShare =
+    !desktop &&
+    typeof navigator.share === "function" &&
+    typeof navigator.canShare === "function";
+  async function exportFile(share = false) {
     try {
       const data = JSON.stringify(p.exportLog());
       if (desktop) {
@@ -232,124 +171,196 @@ export function SyncBox({
           notify("Arquivo de escutas salvo.");
         return;
       }
-      const url = URL.createObjectURL(
-        new Blob([data], { type: "application/json" }),
-      );
+      const filename = "FM-LP-Escutas-" + (name.trim() || "Aparelho") + ".json";
+      const file = new File([data], filename, { type: "application/json" });
+      if (share && canShare && navigator.canShare({ files: [file] })) {
+        await navigator.share({ files: [file] });
+        return;
+      }
+      const url = URL.createObjectURL(file);
       const a = document.createElement("a");
       a.href = url;
-      a.download = "FM-LP-Escutas.json";
+      a.download = filename;
+      document.body.appendChild(a);
       a.click();
+      a.remove();
       setTimeout(() => URL.revokeObjectURL(url), 60000);
-    } catch {
-      notify("Não consegui exportar as escutas.");
+      if (share)
+        notify(
+          "Seu navegador não compartilha JSON. Salve o arquivo e envie pelo Drive.",
+        );
+    } catch (e) {
+      if ((e as DOMException).name !== "AbortError")
+        notify(
+          "Não consegui compartilhar. Use Exportar escutas e salve o JSON pelo app Arquivos.",
+        );
     }
   }
-  async function include(f: File) {
+  async function include(files: File[]) {
+    if (!files.length || loading) return;
+    load(true);
     try {
-      if (f.size > 16 * 1024 * 1024) throw Error();
-      const rows = decode(JSON.parse(await f.text()));
-      const total = p.mergeLog(rows);
+      if (
+        files.length > 128 ||
+        files.reduce((n, f) => n + f.size, 0) > 3 * maxBytes ||
+        files.some((f) => f.size > maxBytes)
+      )
+        throw Error("Escolha menos arquivos. Cada JSON pode ter até 16 MB.");
+      let merged: Stamp[] = [];
+      for (const f of files) {
+        try {
+          merged = combine(merged, decode(JSON.parse(await f.text())));
+        } catch {
+          throw Error(
+            "Confira o arquivo " +
+              f.name +
+              ". Selecione escutas ou backups do FM LP.",
+          );
+        }
+      }
+      const n = p.mergeLog(merged),
+        now = Date.now();
+      setLastImport(now);
+      save("import-at", now);
       notify(
-        total > 0
-          ? "Novas escutas · " + total
+        n > 0
+          ? "Novas escutas · " + n
           : "Histórico atualizado, sem duplicatas.",
       );
-    } catch {
+    } catch (e) {
       notify(
-        "Confira se o JSON é um arquivo de escutas ou backup do FM LP de até 16 MB e se há espaço livre.",
+        e instanceof Error ? e.message : "Não consegui combinar as escutas.",
       );
+    } finally {
+      load(false);
     }
   }
   return (
     <div className="box sync-box" id="sync">
       <span className="mono accent">
-        <Cloud size={18} /> Estatísticas
+        <FolderSync size={18} /> FM LP 1.3
       </span>
-      <h2>Escutas em todos os aparelhos</h2>
+      <h2>Escutas entre aparelhos</h2>
       <p>
-        Combine até 8 mil escutas recentes. Só entram título, artista, álbum,
-        data, duração ouvida e identificação da escuta e do aparelho. Áudios,
-        caminhos, playlists e diário ficam de fora.
+        O histórico fica neste aparelho. Para juntar suas escutas, use uma pasta
+        privada no Google Drive ou transfira os arquivos diretamente.
       </p>
       <label className="device-label">
-        Nome para novas escutas
+        Nome deste aparelho
         <input
           className="field"
           aria-label="Nome do aparelho"
           value={name}
           maxLength={36}
           onChange={(e) => {
-            const value = e.target.value.replace(/[^\p{L}\p{N} ._()-]/gu, "");
-            setName(value);
-            save("device", value.trim() || "Aparelho");
+            const v = e.target.value.replace(/[^\p{L}\p{N} ._()-]/gu, "");
+            setName(v);
+            save("device", v.trim() || "Aparelho");
           }}
         />
       </label>
-      {(desktop || hosted) && (
-        <>
-          {desktop ? (
-            <p>
-              Abra a troca no navegador padrão deste PC e confirme com a mesma
-              conta que usa no celular. Repita para receber novas escutas.
-            </p>
-          ) : (
+      {desktop && (
+        <div className="sync-local">
+          <h3>Pasta de escutas</h3>
+          <p>
+            Escolha uma pasta só sua no Drive para computador. O FM LP lê
+            arquivos FM-LP-Escutas*.json e grava uma cópia combinada com um nome
+            próprio deste PC.
+          </p>
+          {s.folder && <p className="folder-name">{s.folder[1]}</p>}
+          <div className="inline wrap">
+            {s.folder && (
+              <button
+                className="btn primary"
+                disabled={s.working}
+                onClick={() => void s.run()}
+              >
+                <RefreshCw />
+                {s.working ? "Aguarde…" : "Sincronizar agora"}
+              </button>
+            )}
+            <button
+              className={"btn" + (!s.folder ? " primary" : "")}
+              disabled={s.working}
+              onClick={() => void s.select()}
+            >
+              <FolderOpen />
+              {s.folder ? "Trocar pasta" : "Escolher pasta"}
+            </button>
+            {s.folder && (
+              <button
+                className="btn"
+                disabled={s.working}
+                onClick={() => void s.select(true)}
+              >
+                Desconectar
+              </button>
+            )}
+          </div>
+          {s.folder && (
             <label className="auto">
               <input
                 type="checkbox"
+                disabled={s.working}
                 checked={s.auto}
                 onChange={(e) => s.enable(e.target.checked)}
-              />{" "}
-              Sincronizar automaticamente com minha conta enquanto o app estiver
-              aberto
+              />
+              Atualizar a cada 90 segundos com o player aberto
             </label>
           )}
-          <div className="inline wrap">
-            <button
-              className="btn primary"
-              disabled={s.working}
-              onClick={() => s.run()}
-            >
-              <RefreshCw size={17} />
-              {s.working
-                ? "Aguardando…"
-                : desktop
-                  ? "Sincronizar pelo navegador"
-                  : "Sincronizar agora"}
-            </button>
-            <small>{formatLast(s.last)}</small>
-          </div>
+          {s.folder && !!s.last && (
+            <small>Última atualização da pasta em {lastLabel(s.last)}</small>
+          )}
           {s.message && <p role="status">{s.message}</p>}
-        </>
-      )}
-      <details open={!hosted && !desktop}>
-        <summary>Compartilhar por arquivo ou Google Drive</summary>
-        <p>
-          Exporte o arquivo e abra em “Combinar escutas” no outro aparelho. Para
-          trazer o resultado de volta, repita no sentido inverso. Importar de
-          novo preserva a contagem. Guarde o arquivo em uma pasta privada.
-        </p>
-        <div className="inline wrap">
-          <button className="btn" onClick={exportFile}>
-            <Download />
-            Exportar escutas
-          </button>
-          <button className="btn" onClick={() => input.current?.click()}>
-            <Upload />
-            Combinar escutas
-          </button>
         </div>
-        <input
-          ref={input}
-          aria-label="Arquivo de escutas"
-          type="file"
-          hidden
-          accept=".json,application/json"
-          onChange={(e) => {
-            const f = e.target.files?.[0];
-            if (f) void include(f);
-            e.target.value = "";
-          }}
-        />
+      )}
+      <h3>{desktop ? "Troca manual" : "Troca por arquivo"}</h3>
+      <p>
+        {desktop
+          ? "Exporte o JSON para o outro aparelho ou selecione uma ou mais cópias para combinar."
+          : "Envie suas escutas para a pasta do Drive. Para receber as do PC, escolha Combinar escutas e selecione o JSON dele. A troca no celular é manual."}
+      </p>
+      <div className="inline wrap">
+        {canShare && (
+          <button className="btn primary" onClick={() => void exportFile(true)}>
+            <Share />
+            Compartilhar escutas
+          </button>
+        )}
+        <button className="btn" onClick={() => void exportFile()}>
+          <Download />
+          Exportar escutas
+        </button>
+        <button
+          className="btn"
+          disabled={loading}
+          onClick={() => input.current?.click()}
+        >
+          <Upload />
+          {loading ? "Combinando…" : "Combinar escutas"}
+        </button>
+      </div>
+      {lastImport > 0 && <p>Última importação em {lastLabel(lastImport)}</p>}
+      <input
+        ref={input}
+        aria-label="Arquivo de escutas"
+        type="file"
+        multiple
+        hidden
+        accept=".json,application/json"
+        onChange={(e) => {
+          void include(Array.from(e.target.files || []));
+          e.target.value = "";
+        }}
+      />
+      <details>
+        <summary>O que vai no arquivo?</summary>
+        <p>
+          Até 8 mil registros recentes, sem repetir a mesma escuta. Inclui a
+          faixa, artistas, álbum, data, duração, tempo ouvido e identificação da
+          escuta e do aparelho. Áudios, caminhos, playlists e diário ficam de
+          fora. Cada pessoa deve usar uma pasta própria.
+        </p>
       </details>
     </div>
   );

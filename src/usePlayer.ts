@@ -111,6 +111,11 @@ export function usePlayer(
                       : "Navegador",
               ),
               seconds: seconds.current,
+              duration:
+                Number.isFinite(a.duration) && a.duration > 0
+                  ? a.duration
+                  : current.duration,
+              albumArtist: current.album_artist || current.artist,
               path: q.path,
               title: current.title,
               artist: current.artist,
@@ -122,6 +127,9 @@ export function usePlayer(
         if (
           !top ||
           top.time !== entry.current ||
+          (top.duration &&
+            seconds.current >= Math.min(240, top.duration / 2) &&
+            seconds.current - delta < Math.min(240, top.duration / 2)) ||
           Math.floor(seconds.current / 5) !==
             Math.floor((seconds.current - delta) / 5) ||
           finish

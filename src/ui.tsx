@@ -17,7 +17,6 @@ import {
   Maximize2,
   Monitor,
   Smartphone,
-  Plus,
   ListMusic,
   X,
 } from "lucide-react";
@@ -221,12 +220,6 @@ export function Now({
   empty: boolean;
 }) {
   const t = p.current;
-  const index = p.q.order.indexOf(p.q.path);
-  const next = p.q.order
-    .slice(index < 0 ? p.q.gap || 0 : index + 1)
-    .slice(0, 3)
-    .map((x) => p.map.get(x))
-    .filter((x): x is Track => !!x);
   if (!t) return <div className="empty">Escolha uma música na biblioteca.</div>;
   return (
     <div className="stage">
@@ -260,48 +253,9 @@ export function Now({
           </div>
           <Transport p={p} />
           {!p.full && (
-            <div className="coming">
-              <div className="head">
-                <h3>A seguir</h3>
-                <button className="link" onClick={() => a.go("Fila")}>
-                  Ver fila <ListMusic size={16} />
-                </button>
-              </div>
-              {next.map((x) => (
-                <div className="later" key={x.path}>
-                  <button
-                    className="start-later"
-                    onClick={() => p.jump(x.path)}
-                  >
-                    <Cover track={x} />
-                    <div className="meta">
-                      <b>{x.title}</b>
-                      <small>{x.artist}</small>
-                    </div>
-                    <time>{formatTime(x.duration)}</time>
-                  </button>
-                  <IconButton
-                    name={"Opções de " + x.title}
-                    onClick={(e) => a.menu(x, e)}
-                  >
-                    <Ellipsis />
-                  </IconButton>
-                </div>
-              ))}
-              {!next.length && (
-                <div className="no-next">
-                  {p.q.repeat === "all"
-                    ? "A fila vai recomeçar."
-                    : "Fim da fila."}
-                  {empty && (
-                    <button className="link" onClick={() => a.go("Importar")}>
-                      <Plus size={16} />
-                      Importar músicas
-                    </button>
-                  )}
-                </div>
-              )}
-            </div>
+            <button className="queue-open" onClick={() => a.go("Fila")}>
+              <ListMusic size={17} /> Exibir fila
+            </button>
           )}
           {p.full && <Volume p={p} />}
         </div>
@@ -316,7 +270,8 @@ export function Now({
           </button>
           <button
             className="context"
-            onClick={() => a.go(empty ? "Importar" : "Fila")}
+            disabled={!empty}
+            onClick={() => a.go("Importar")}
           >
             {empty ? "Demonstração · Importar músicas" : label}
           </button>

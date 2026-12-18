@@ -65,7 +65,11 @@ export function OfflineIndicator({
         return;
       }
       try {
-        if (sw.controller && (await verify(sw.controller))) {
+        const shell = new URL("./sw.js", location.href).href;
+        if (
+          sw.controller?.scriptURL === shell &&
+          (await verify(sw.controller))
+        ) {
           finish("ready");
           if (navigator.onLine)
             void sw
@@ -76,15 +80,15 @@ export function OfflineIndicator({
         }
         if (!live || id !== attempt) return;
         finish("loading");
-        const reg = await sw.register("/sw.js", {
-          scope: "/",
+        const reg = await sw.register("./sw.js", {
+          scope: "./",
           updateViaCache: "none",
         });
         if (
           reg.active &&
           !reg.installing &&
           !reg.waiting &&
-          sw.controller &&
+          sw.controller?.scriptURL === shell &&
           !(await verify(sw.controller))
         ) {
           await reg.unregister();
@@ -104,7 +108,8 @@ export function OfflineIndicator({
               );
           });
         const ready = await sw.ready;
-        const active = sw.controller || ready.active;
+        const active =
+          sw.controller?.scriptURL === shell ? sw.controller : ready.active;
         if (active && (await verify(active))) finish("ready");
         else finish("missing", "Não consegui verificar os arquivos do player.");
       } catch (e) {

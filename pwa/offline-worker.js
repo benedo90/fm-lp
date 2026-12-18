@@ -1,18 +1,22 @@
 // Salva só os arquivos públicos do aplicativo. Os áudios do usuário vivem no IndexedDB.
-const own = new Set(FILES);
+const base = new URL(self.registration.scope);
+const prefix = "fmlp-shell-" + encodeURIComponent(base.pathname) + "-";
+const CACHE = prefix + VERSION;
+const paths = FILES.map((name) => new URL(name, base).pathname);
+const own = new Set(paths);
 async function installShell() {
   const db = await caches.open(CACHE);
   // Em uma atualização, a versão anterior continua disponível até a cópia terminar.
-  for (const path of FILES) {
+  for (const path of paths) {
     const r = await fetch(path, {
       credentials: "same-origin",
       cache: "reload",
     });
     if (!r.ok || r.status !== 200 || r.redirected)
       throw Error("Não foi possível baixar " + path);
-    if (path === "/") {
+    if (path === base.pathname) {
       if (!(await r.clone().text()).includes('name="fm-lp-shell"'))
-        throw Error("Sessão indisponível");
+        throw Error("Página do player indisponível");
     } else if ((r.headers.get("content-type") || "").includes("text/html"))
       throw Error("Resposta inesperada");
     await db.put(path, r);
@@ -27,7 +31,7 @@ self.addEventListener("activate", (e) =>
       const ids = await caches.keys();
       await Promise.all(
         ids
-          .filter((id) => id.startsWith("fmlp-shell-") && id !== CACHE)
+          .filter((id) => id.startsWith(prefix) && id !== CACHE)
           .map((id) => caches.delete(id)),
       );
     })(),
@@ -67,9 +71,11 @@ async function serve(req, key) {
 self.addEventListener("fetch", (e) => {
   const r = e.request,
     url = new URL(r.url);
-  if (r.method !== "GET" || url.origin !== self.location.origin || url.search)
-    return;
-  const key = url.pathname === "/index.html" ? "/" : url.pathname;
+  if (r.method !== "GET" || url.origin !== self.location.origin) return;
+  const key =
+    url.pathname === base.pathname + "index.html"
+      ? base.pathname
+      : url.pathname;
   if (own.has(key)) e.respondWith(serve(r, key));
 });
 self.addEventListener("message", (e) => {
@@ -80,7 +86,7 @@ self.addEventListener("message", (e) => {
       const keys = new Set(
         (await db.keys()).map((k) => new URL(k.url).pathname),
       );
-      const ok = FILES.every((path) => keys.has(path));
+      const ok = paths.every((path) => keys.has(path));
       e.ports[0].postMessage({ ready: ok, version: CACHE });
     })(),
   );

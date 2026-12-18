@@ -1,3 +1,4 @@
+import { CloudUpload } from "lucide-react";
 import { useState, useMemo, useEffect, useRef } from "react";
 import type { CSSProperties, MouseEvent } from "react";
 import { invoke } from "@tauri-apps/api/core";
@@ -30,7 +31,6 @@ import {
   ListEnd,
   FolderInput,
   Pencil,
-  CloudUpload,
   X,
   Check,
   Radio,
@@ -59,12 +59,12 @@ import {
   webRemove,
 } from "./storage";
 import { Cover } from "./art";
+import { Stats } from "./Stats";
 import { usePlayer } from "./usePlayer";
 import { FullButton, IconButton, Mark, Mini, Modal, Now, Star } from "./ui";
 import {
   Customize,
   Diary,
-  Stats,
   Revisit,
   themes,
   contrast,
@@ -77,6 +77,7 @@ import { OfflineIndicator } from "./offline";
 import "./App.css";
 import "./mobile.css";
 import "./studio.css";
+import "./stats.css";
 import { decode } from "./listens";
 import { SyncBox, useSync } from "./sync";
 
@@ -574,6 +575,7 @@ export default function App() {
           ),
         );
         setLook(data.look);
+        sync.enable(false);
         p.replaceLog(
           data.log.map((l: Listen) => ({ ...l, path: remap(l.path) })),
         );
@@ -825,8 +827,7 @@ export default function App() {
         Mostrar mais · {n - limit}
       </button>
     );
-  const caption = (t: string) =>
-    t === "Player" ? "Tocando agora" : t === "Estatísticas" ? "Escutas" : t;
+  const caption = (t: string) => (t === "Estatísticas" ? "Escutas" : t);
   function navigation(
     links: readonly (readonly [string, typeof AudioLines])[],
   ) {
@@ -884,7 +885,6 @@ export default function App() {
         src === "Player" ? "home" : "",
       ].join(" ")}
     >
-      {sync.prompt}
       <audio ref={p.audio} preload="metadata" playsInline {...p.events} />
       <aside>
         <button
@@ -955,7 +955,7 @@ export default function App() {
         </div>
       </aside>
       <nav className="pocket" aria-label="Navegação principal">
-        {navigation([mainNav[1], mainNav[0], mainNav[4], mainNav[5]])}
+        {navigation([mainNav[1], mainNav[4]])}
         <button
           className={
             "nav " +
@@ -992,7 +992,11 @@ export default function App() {
             >
               {compact ? <PanelLeftOpen /> : <PanelLeftClose />}
             </IconButton>
-            <strong>{caption(src)}</strong>
+            {src !== "Player" && (
+              <strong>
+                {src === "Estatísticas" ? "Coleção pessoal" : caption(src)}
+              </strong>
+            )}
           </div>
           <div className="inline tools">
             <IconButton
@@ -1027,7 +1031,7 @@ export default function App() {
             <Now p={p} a={actions} label={label} empty={!files.length} />
           ) : (
             <div className="content">
-              {!(active && src === "Biblioteca") && (
+              {src !== "Estatísticas" && !(active && src === "Biblioteca") && (
                 <div className="head heading">
                   <h1>{caption(title)}</h1>
                   {src === "Biblioteca" && (
@@ -1039,14 +1043,6 @@ export default function App() {
                     >
                       <SlidersHorizontal />
                     </IconButton>
-                  )}
-                  {src === "Estatísticas" && (
-                    <button
-                      className="sync-short"
-                      onClick={() => go("Dispositivos")}
-                    >
-                      <CloudUpload size={19} /> <span>Sincronizar</span>
-                    </button>
                   )}
                   {isQueue && (
                     <button className="btn" onClick={p.shuffle}>
@@ -1313,6 +1309,7 @@ export default function App() {
               {src === "Diário" && <Diary p={p} notes={notes} set={setNotes} />}
               {src === "Estatísticas" && (
                 <Stats
+                  openSync={() => go("Dispositivos")}
                   stopSync={() => sync.enable(false)}
                   p={p}
                   tags={tags}
@@ -1514,9 +1511,10 @@ export default function App() {
                 </p>
               ) : dialog.name === "restore" ? (
                 <p>
-                  Os dados do backup substituirão a organização e o histórico
-                  locais. Se o arquivo contiver apenas playlists antigas, elas
-                  serão mescladas por ID. Os áudios permanecem intactos.
+                  A sincronização automática será pausada. O backup substituirá
+                  a organização e o histórico locais. Se o arquivo contiver
+                  apenas playlists antigas, elas serão mescladas por ID. Os
+                  áudios permanecem intactos.
                 </p>
               ) : dialog.name === "tags" ? (
                 <>

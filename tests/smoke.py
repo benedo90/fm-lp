@@ -126,7 +126,7 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
             click('Exportar escutas')
         cloud=json.loads(private.value.path().read_text())
         assert len(cloud['events'])==len(data['log'])
-        assert all(set(e)=={'id','artist','album','title','time','seconds','device'} for e in cloud['events'])
+        assert all(set(e)=={'id','artist','album','title','time','seconds','device','duration','albumArtist'} for e in cloud['events'])
         cloud['events'].append(dict(cloud['events'][0], id='tablet-test',device='Tablet',seconds=63))
         bundle=Path(tmp)/'combinadas.json'
         bundle.write_text(json.dumps(cloud))
@@ -134,9 +134,13 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
             f.locator('input[aria-label="Arquivo de escutas"]').set_input_files(bundle)
             f.wait_for_timeout(200)
         nav('Estatísticas')
-        expect(f.locator('.stat-chart .head span').first).to_have_text(str(len(cloud['events']))+' escutas')
+        expect(f.locator('.figs strong').first).to_have_text('1')
         f.get_by_label('Aparelho',exact=True).select_option('Tablet')
-        expect(f.locator('.stat-chart .head span').first).to_have_text('1 escuta')
+        expect(f.locator('.figs strong').first).to_have_text('1')
+        click('Rankings')
+        click('Hábitos')
+        click('Descobertas')
+        expect(f.locator('.px .item')).to_have_count(1)
         f.reload()
         expect(f.locator('.info h1')).to_have_text('Zênite')
         f.wait_for_function('document.querySelector("audio").currentTime>1')
@@ -161,7 +165,11 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
         assert len(rows())==3
         f.set_viewport_size({'width':375,'height':812})
         snap('mobile-list')
-        for name in ['Player','Biblioteca','Fila','Revisitar','Diário','Estatísticas','Dispositivos','Personalizar','Importar']:
+        expect(f.locator('.pocket button')).to_have_count(3)
+        f.locator('.mini-meta button').first.click()
+        expect(f.locator('.coming')).to_have_count(0)
+        click('Exibir fila')
+        for name in ['Biblioteca','Fila','Revisitar','Estatísticas','Dispositivos','Personalizar','Importar']:
             nav(name)
             assert f.locator('.scroll').evaluate('e=>e.scrollWidth <= e.clientWidth+1'),name
         assert not errors,errors

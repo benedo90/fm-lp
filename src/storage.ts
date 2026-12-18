@@ -11,8 +11,7 @@ import one from "./audio/1.mp3";
 import two from "./audio/2.mp3";
 import three from "./audio/3.mp3";
 export const desktop = isTauri();
-export const hosted =
-  !desktop && location.protocol === "https:" && import.meta.env.MODE === "pwa";
+export const hosted = !desktop && import.meta.env.MODE === "pwa";
 export const samples: Track[] = [
   "Luz rasante",
   "Febre",

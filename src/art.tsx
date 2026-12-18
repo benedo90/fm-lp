@@ -154,7 +154,7 @@ export function sleeve(key: string, n = 0) {
 const covers = new Map<string, Promise<string>>();
 let active = 0;
 const waiters: Array<() => void> = [];
-function loadCover(path: string) {
+export function loadCover(path: string) {
   let work = covers.get(path);
   if (!work) {
     work = (async () => {

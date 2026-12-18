@@ -1,16 +1,9 @@
-import { useState, useMemo } from "react";
-import {
-  BookOpen,
-  Trash2,
-  Pencil,
-  Check,
-  History,
-  Play,
-  Heart,
-} from "lucide-react";
-import { songKey } from "./listens";
-import { dateTime, elapsed, uid, norm, albumKey } from "./model";
-import type { Listen, Entry, Track, Playlist } from "./model";
+import { Play } from "lucide-react";
+import { useState } from "react";
+import { BookOpen, Trash2, Pencil, Check, History, Heart } from "lucide-react";
+
+import { dateTime, elapsed, uid, norm } from "./model";
+import type { Listen, Entry, Track } from "./model";
 import type { Player } from "./usePlayer";
 import { Cover } from "./art";
 import { IconButton, Modal } from "./ui";
@@ -86,6 +79,36 @@ export const themes = [
     "#555552",
     "#d4d3cc",
   ],
+  [
+    "Roxo",
+    "#c09aff",
+    "#171321",
+    "#211a30",
+    "#312642",
+    "#faf5ff",
+    "#c0b3d3",
+    "#453859",
+  ],
+  [
+    "Rosa",
+    "#ff97bf",
+    "#21131b",
+    "#2d1b24",
+    "#3f2833",
+    "#fff4f8",
+    "#d4b5c3",
+    "#543345",
+  ],
+  [
+    "Amarelo",
+    "#ffda50",
+    "#191712",
+    "#232019",
+    "#353024",
+    "#fffaea",
+    "#cfc6ac",
+    "#49422e",
+  ],
 ];
 export type Look = {
   ambience?: boolean;
@@ -123,7 +146,7 @@ export function Customize({
         toque na capa do player ou pressione F. Use Esc para sair.
       </p>
       <div className="themes">
-        {[6, 1, 2, 3, 4, 5, 0].map((i) => {
+        {[6, 1, 2, 3, 4, 5, 0, 7, 8, 9].map((i) => {
           const [name, accent, bg, side, surface, fg] = themes[i];
           return (
             <button
@@ -336,302 +359,6 @@ export function Diary({
             }}
           >
             Excluir anotação
-          </button>
-        </Modal>
-      )}
-    </>
-  );
-}
-export function Stats({
-  p,
-  stopSync,
-  tags,
-  lists,
-}: {
-  p: Player;
-  stopSync: () => void;
-  tags: Record<string, string[]>;
-  lists: Playlist[];
-}) {
-  const [period, set] = useState("Semana"),
-    [confirm, ask] = useState(false),
-    [device, filter] = useState("");
-  const devices = Array.from(new Set(p.log.map((x) => x.device || "Anterior")));
-  const stats = useMemo(() => {
-    const start = new Date();
-    start.setHours(0, 0, 0, 0);
-    const end = new Date(start);
-    end.setDate(end.getDate() + 1);
-    const bins: { start: number; name: string; hint: string; s: number }[] = [];
-    const add = (d: Date, name: string, hint: string) =>
-      bins.push({ start: +d, name, hint, s: 0 });
-    const date = (d: Date) =>
-      d.toLocaleDateString("pt-BR", { day: "2-digit", month: "short" });
-    if (period === "Hoje") {
-      for (let h = 0; h < 24; h += 4) {
-        const d = new Date(start);
-        d.setHours(h);
-        add(d, h + "h", h + "h – " + (h + 4) + "h");
-      }
-    } else if (period === "Semana" || period === "Mês") {
-      const n = period === "Semana" ? 7 : 30;
-      for (let i = 1 - n; i <= 0; i++) {
-        const d = new Date(start);
-        d.setDate(d.getDate() + i);
-        add(
-          d,
-          n === 7
-            ? ["D", "S", "T", "Q", "Q", "S", "S"][d.getDay()]
-            : i % 5 === 0
-              ? String(d.getDate())
-              : "",
-          date(d),
-        );
-      }
-    } else {
-      const oldest = p.log.reduce((v, l) => Math.min(v, l.time), +start),
-        first = new Date(oldest);
-      const total =
-        (start.getFullYear() - first.getFullYear()) * 12 +
-        start.getMonth() -
-        first.getMonth() +
-        1;
-      const n = period === "Ano" ? 12 : Math.max(1, total);
-      const step = Math.ceil(n / 12);
-      for (let i = n - 1; i >= 0; i -= step) {
-        const d = new Date(start.getFullYear(), start.getMonth() - i, 1);
-        add(
-          d,
-          d
-            .toLocaleDateString("pt-BR", { month: "short" })
-            .slice(0, 1)
-            .toUpperCase(),
-          d.toLocaleDateString("pt-BR", { month: "short", year: "numeric" }),
-        );
-      }
-    }
-    const log = p.log.filter(
-      (l) =>
-        l.time >= bins[0].start &&
-        l.time < +end &&
-        (!device || (l.device || "Anterior") === device),
-    );
-    let sum = 0;
-    const top = new Map<string, { row: Listen; n: number; s: number }>();
-    for (const row of log) {
-      sum += row.seconds;
-      for (let i = bins.length - 1; i >= 0; i--)
-        if (row.time >= bins[i].start) {
-          bins[i].s += row.seconds;
-          break;
-        }
-      const id = songKey(row),
-        x = top.get(id) || { row, n: 0, s: 0 };
-      x.n++;
-      x.s += row.seconds;
-      top.set(id, x);
-    }
-    return {
-      log,
-      bins,
-      sum,
-      artists: new Set(log.map((l) => norm(l.artist))).size,
-      total: top.size,
-      top: [...top.values()].sort((a, b) => b.n - a.n || b.s - a.s).slice(0, 5),
-    };
-  }, [p.log, period, device]);
-  const { log, bins, sum } = stats;
-  const max = Math.max(0, ...bins.map((b) => b.s));
-  const [bar, pick] = useState(-1);
-  function rank(title: string, get: (l: Listen) => string[]) {
-    const counts = new Map<string, number>();
-    for (const s of log)
-      for (const k of new Set(get(s)))
-        if (k) counts.set(k, (counts.get(k) || 0) + s.seconds);
-    const sorted = [...counts].sort((a, b) => b[1] - a[1]).slice(0, 5);
-    return (
-      <div className="box">
-        <h3>{title}</h3>
-        {sorted.length ? (
-          sorted.map(([name, s]) => (
-            <div key={name} className="ranking">
-              <div className="head">
-                <b>{name}</b>
-                <small>{elapsed(s)}</small>
-              </div>
-              <i style={{ width: (100 * s) / sorted[0][1] + "%" }} />
-            </div>
-          ))
-        ) : (
-          <p>Sem escutas neste período.</p>
-        )}
-      </div>
-    );
-  }
-  return (
-    <>
-      <div className="range-choice">
-        <div className="tabs">
-          {["Semana", "Mês", "Ano", "Hoje", "Tudo"].map((x) => (
-            <button
-              key={x}
-              className={period === x ? "sel" : ""}
-              onClick={() => {
-                set(x);
-                pick(-1);
-              }}
-            >
-              {x}
-            </button>
-          ))}
-        </div>
-        {devices.length > 0 && (
-          <select
-            aria-label="Aparelho"
-            value={device}
-            onChange={(e) => {
-              filter(e.target.value);
-              pick(-1);
-            }}
-          >
-            <option value="">Todos os aparelhos</option>
-            {devices.map((x) => (
-              <option key={x}>{x}</option>
-            ))}
-          </select>
-        )}
-      </div>
-      <div className="stat-grid">
-        <div>
-          <div className="stat-chart">
-            <div className="head">
-              <strong>{elapsed(sum)}</strong>
-              <span>
-                {log.length} {log.length === 1 ? "escuta" : "escutas"}
-              </span>
-            </div>
-            <div className="head">
-              <span>Tempo ouvido</span>
-              <small aria-live="polite">
-                {bins[bar]
-                  ? bins[bar].hint + " · " + elapsed(bins[bar].s)
-                  : (
-                      {
-                        Semana: "Últimos 7 dias",
-                        Mês: "Últimos 30 dias",
-                        Ano: "Últimos 12 meses",
-                      } as Record<string, string>
-                    )[period] || period}
-              </small>
-            </div>
-            <div className="chart-bars">
-              {bins.map((d, i) => (
-                <button
-                  key={i}
-                  title={d.hint + " · " + elapsed(d.s)}
-                  aria-label={d.hint + " · " + elapsed(d.s)}
-                  className={
-                    bar === i || (bar === -1 && max > 0 && max === d.s)
-                      ? "high"
-                      : ""
-                  }
-                  onClick={() => pick(i === bar ? -1 : i)}
-                >
-                  <i
-                    style={{ height: (max ? (d.s / max) * 90 : 0) + 3 + "%" }}
-                  />
-                  <small>{d.name}</small>
-                </button>
-              ))}
-            </div>
-          </div>
-          <div className="figures">
-            <div>
-              <strong>{stats.total}</strong>Faixas
-            </div>
-            <div>
-              <strong>{stats.artists}</strong>Artistas
-            </div>
-          </div>
-        </div>
-        <div className="top-five">
-          <h2>Mais ouvidas</h2>
-          {stats.top.map(({ row, n }, i) => {
-            const t = p.map.get(row.path);
-            return (
-              <div className="most" key={songKey(row)}>
-                <b>{i + 1}.</b>
-                <Cover track={t || { ...row, duration: 0, cover_art: null }} />
-                <div className="meta">
-                  <b>{row.title}</b>
-                  <small>{row.artist}</small>
-                </div>
-                <small>
-                  {n} {n === 1 ? "escuta" : "escutas"}
-                </small>
-                {t && (
-                  <IconButton
-                    name={"Ouvir " + row.title}
-                    onClick={() => p.choose([...p.map.keys()], "all", row.path)}
-                  >
-                    <Play size={15} />
-                  </IconButton>
-                )}
-              </div>
-            );
-          })}
-          {!stats.top.length && (
-            <p>
-              {p.log.length
-                ? "Nenhuma escuta neste período."
-                : "Importe uma faixa e dê play para começar seu histórico. As faixas de demonstração ficam de fora."}
-            </p>
-          )}
-        </div>
-      </div>
-      <div className="columns">
-        {rank("Tempo por faixa", (l) => [l.title + " · " + l.artist])}
-        {rank("Aparelhos", (l) => [l.device || "Anterior"])}
-        {rank("Artistas", (l) => [l.artist])}
-        {rank("Álbuns", (l) => [l.album])}
-        {rank("Tags", (l) => [
-          ...(tags[l.path] || []),
-          ...(p.map.has(l.path)
-            ? tags[albumKey(p.map.get(l.path)!)] || []
-            : []),
-          ...(tags[l.source] || []),
-        ])}
-        {rank("Playlists", (l) => [
-          lists.find((v) => "list:" + v.id === l.source)?.name || "",
-        ])}
-      </div>
-      <p>
-        Pausas e saltos na barra ficam de fora do tempo ouvido. O histórico
-        guarda as 8 mil escutas mais recentes. Tags e playlists dependem das
-        associações deste aparelho.
-      </p>
-      {!!p.log.length && (
-        <button className="btn" onClick={() => ask(true)}>
-          Limpar histórico
-        </button>
-      )}
-      {confirm && (
-        <Modal close={() => ask(false)} title="Limpar todas as escutas?">
-          <p>
-            Isso apaga só o histórico local e desliga a sincronização neste
-            aparelho. As escutas guardadas na nuvem voltam se você sincronizar
-            de novo.
-          </p>
-          <button
-            className="btn danger"
-            onClick={() => {
-              stopSync();
-              filter("");
-              p.clearLog();
-              ask(false);
-            }}
-          >
-            Apagar histórico
           </button>
         </Modal>
       )}

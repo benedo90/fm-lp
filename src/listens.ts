@@ -3,7 +3,7 @@ import type { Listen, Track } from "./model.ts";
 // Only these fields can cross a device boundary. File paths and playlists stay local.
 export type Stamp = Pick<
   Listen,
-  "time" | "title" | "artist" | "album" | "seconds"
+  "duration" | "albumArtist" | "time" | "title" | "artist" | "album" | "seconds"
 > & { id: string; device: string };
 export type Snapshot = { fmStats: 1; events: Stamp[] };
 export const LIMIT = 8000;
@@ -39,7 +39,21 @@ export function project(e: Listen | Stamp): Stamp {
     typeof e.device === "string" && /^[\p{L}\p{N} ._()-]{1,36}$/u.test(e.device)
       ? e.device
       : "Anterior";
-  return { id: eventId(e), device, time, title, artist, album, seconds };
+  return {
+    id: eventId(e),
+    device,
+    time,
+    title,
+    artist,
+    album,
+    seconds,
+    ...(typeof e.duration === "number" &&
+    Number.isFinite(e.duration) &&
+    e.duration > 0
+      ? { duration: e.duration }
+      : {}),
+    ...(isName(e.albumArtist) ? { albumArtist: e.albumArtist } : {}),
+  };
 }
 export function decode(raw: unknown): Stamp[] {
   const v = raw as {
@@ -58,8 +72,15 @@ export function combine<T extends Stamp>(a: T[], b: T[]): T[] {
   for (const row of [...a, ...b]) {
     const prev = index.get(row.id);
     if (!prev) index.set(row.id, row);
-    else if (row.seconds > prev.seconds)
-      index.set(row.id, { ...prev, seconds: row.seconds });
+    else
+      index.set(row.id, {
+        ...prev,
+        seconds: Math.max(row.seconds, prev.seconds),
+        ...(row.duration && !prev.duration ? { duration: row.duration } : {}),
+        ...(row.albumArtist && !prev.albumArtist
+          ? { albumArtist: row.albumArtist }
+          : {}),
+      });
   }
   return [...index.values()]
     .sort((x, y) => y.time - x.time || (x.id < y.id ? -1 : x.id > y.id ? 1 : 0))

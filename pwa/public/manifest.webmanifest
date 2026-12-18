@@ -2,15 +2,15 @@
   "name":"FM LP",
   "short_name":"FM LP",
   "description":"Ouça sua coleção pessoal offline.",
-  "id":"/",
+  "id":"./",
   "lang":"pt-BR",
-  "start_url":"/",
+  "start_url":"./",
   "display":"standalone",
-  "scope":"/",
+  "scope":"./",
   "background_color":"#101013",
   "theme_color":"#101013",
   "icons":[
-    {"src":"/app192.png","sizes":"192x192","type":"image/png"},
-    {"src":"/icon.png","sizes":"512x512","type":"image/png"}
+    {"src":"./app192.png","sizes":"192x192","type":"image/png"},
+    {"src":"./icon.png","sizes":"512x512","type":"image/png"}
   ]
 }

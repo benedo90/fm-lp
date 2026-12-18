@@ -7,7 +7,7 @@ const files = fs
   )
   .sort();
 const paths = files.map((file) =>
-  file === "index.html" ? "/" : "/" + file.split("\\").join("/"),
+  file === "index.html" ? "./" : "./" + file.split("\\").join("/"),
 );
 const h = createHash("sha256");
 for (const file of files)
@@ -18,7 +18,7 @@ fs.writeFileSync(
   "dist-pwa/sw.js",
   "const FILES=" +
     JSON.stringify(paths) +
-    ', CACHE="fmlp-shell-' +
+    ', VERSION="' +
     id +
     '";\n' +
     src,

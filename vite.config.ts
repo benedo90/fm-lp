@@ -3,6 +3,7 @@ import react from "@vitejs/plugin-react";
 import { viteSingleFile } from "vite-plugin-singlefile";
 
 export default defineConfig(({ mode }) => ({
+  base: mode === "pwa" ? "./" : "/",
   plugins: [
     react(),
     ...(mode === "portable" ? [viteSingleFile()] : []),
@@ -18,8 +19,8 @@ export default defineConfig(({ mode }) => ({
           <meta name="mobile-web-app-capable" content="yes" />
           <meta name="apple-mobile-web-app-capable" content="yes" />
           <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-          <link rel="manifest" href="/manifest.webmanifest" />
-          <link rel="apple-touch-icon" href="/touch.png" />
+          <link rel="manifest" href="./manifest.webmanifest" />
+          <link rel="apple-touch-icon" href="./touch.png" />
         </head>`,
               );
             },
